@@ -167,7 +167,7 @@ pub async fn tailscale_login(url: String) -> Result<String, String> {
     }
 
     let response = probe_client()
-        .post(format!("{url}/api/tailscale/connection"))
+        .post(format!("{url}/api/v1/tailscale/connection"))
         .timeout(LOGIN_TIMEOUT)
         .send()
         .await
@@ -201,7 +201,7 @@ pub async fn tailscale_status(url: String) -> Result<TailscaleState, String> {
     }
 
     let status = probe_client()
-        .get(format!("{url}/api/tailscale"))
+        .get(format!("{url}/api/v1/tailscale"))
         .send()
         .await
         .map_err(|e| login_error(&e))?
@@ -223,7 +223,7 @@ pub async fn tailscale_status(url: String) -> Result<TailscaleState, String> {
 }
 pub async fn set_device_control_server(url: String, control_server: String) -> Result<(), String> {
     probe_client()
-        .put(format!("{url}/api/tailscale/control"))
+        .put(format!("{url}/api/v1/settings/tailscale"))
         .json(&serde_json::json!({ "controlServer": control_server, "authKey": "" }))
         .timeout(LOGIN_TIMEOUT)
         .send()

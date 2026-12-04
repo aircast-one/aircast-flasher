@@ -89,7 +89,7 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   answered, and the screen shows and opens that IP, not the `.local` name.
 - **Remote access after boot** — leave the key blank and the device can sign
   itself in instead. Once found on the LAN, `tailscale_login` POSTs to
-  aircastd's `/api/tailscale/connection`, which starts the headless tsnet login
+  aircastd's `/api/v1/tailscale/connection`, which starts the headless tsnet login
   and hands back a `login.tailscale.com` URL; the flasher opens it in the system
   browser and then polls `tailscale_status` until the device reports the join.
   Offered only over the LAN — on the device's own hotspot neither side has
@@ -119,7 +119,7 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   browser, deliberately: Google refuses OAuth sign-in inside an embedded
   webview.
 - **Backups** — each row in **Devices** has **Back up settings**, which GETs
-  aircastd's `/api/backup` over the same tailnet address the row opens, so a
+  aircastd's `/api/v1/backup` over the same tailnet address the row opens, so a
   fight-mode drone (tailnet only) backs up too. A 404 means the drone's aircastd
   predates backups: update it first. The bundle is kept as sent, owner-only
   (0600), in `<data dir>/one.aircast.flasher/backups/<host>-<created>.json` —

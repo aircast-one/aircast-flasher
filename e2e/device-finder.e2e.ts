@@ -81,7 +81,7 @@ async function backupServer(
   body: string,
 ): Promise<{ url: string; close: () => void }> {
   const server = http.createServer((req, res) => {
-    if (req.method !== "GET" || req.url !== "/api/backup") {
+    if (req.method !== "GET" || req.url !== "/api/v1/backup") {
       res.writeHead(404);
       return res.end();
     }
@@ -145,7 +145,7 @@ describe("device probing", () => {
 
   it("returns the auth URL aircastd hands back for a headless login", async () => {
     const server = http.createServer((req, res) => {
-      if (req.method !== "POST" || req.url !== "/api/tailscale/connection") {
+      if (req.method !== "POST" || req.url !== "/api/v1/tailscale/connection") {
         res.writeHead(404);
         return res.end();
       }
@@ -172,7 +172,7 @@ describe("device probing", () => {
 
   it("reports a device that has joined a tailnet, with its name", async () => {
     const server = http.createServer((req, res) => {
-      if (req.url !== "/api/tailscale") {
+      if (req.url !== "/api/v1/tailscale") {
         res.writeHead(404);
         return res.end();
       }
@@ -408,7 +408,7 @@ describe("settings backups", () => {
       res.end(BUNDLE);
     };
     const server = http.createServer((req, res) => {
-      if (req.url === "/api/backup") {
+      if (req.url === "/api/v1/backup") {
         if (held.released) return answer(res);
         held.res = res;
         return;

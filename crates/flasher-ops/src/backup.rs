@@ -223,7 +223,7 @@ pub fn restore_file(dir: &Path, id: &str, same_drone: bool) -> Result<String, St
 
 pub async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let response = crate::http()
-        .get(format!("{url}/api/backup"))
+        .get(format!("{url}/api/v1/backup"))
         .send()
         .await
         .map_err(|_| {
