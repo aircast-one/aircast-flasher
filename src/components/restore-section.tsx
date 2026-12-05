@@ -37,20 +37,17 @@ export function RestoreSection({
   const online = chosen !== null && onlineNow(chosen.hostname, peers);
   const now = Date.now();
 
+  if (backups.length === 0 && restore === null) return null;
+
   return (
     <SettingCard
       icon={<ArchiveRestore />}
       title="Restore settings from a backup"
-      description={
-        backups.length === 0
-          ? "Back up a drone from Devices first, then its settings can go onto this card."
-          : "Puts a saved drone's settings on the card. It restores them on first boot and restarts once."
-      }
+      description="Puts a saved drone's settings on the card. It restores them on first boot and restarts once."
       action={
         <Switch
           aria-label="Restore settings"
           checked={restore !== null}
-          disabled={backups.length === 0 && restore === null}
           onCheckedChange={(on) =>
             onRestore(on ? { backup: null, sameDrone: null } : null)
           }

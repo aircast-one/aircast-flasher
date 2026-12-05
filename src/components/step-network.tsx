@@ -10,6 +10,7 @@ import {
   Wifi,
 } from "lucide-react";
 
+import { AdvancedSection } from "@/components/advanced-section";
 import { Button } from "@/components/ui/button";
 import {
   Autocomplete,
@@ -124,13 +125,15 @@ export function StepNetwork({
     wifiTest.variables?.password === password;
   const wifilessBoard = board !== null && !board.builtinWifi ? board : null;
 
+  const hostnameProblem = hostnameEmpty || !hostnameValid;
+
   return (
     <StepShell
       heading="Network"
       description={
         noWifi
-          ? "What this device is called. Its network comes from Ethernet or a modem, so nothing about WiFi is written."
-          : "How the device gets online, and what it's called. Written to the card and applied on first boot."
+          ? "Nothing to set up: this drone gets online over Ethernet or a cellular modem."
+          : "The WiFi this drone joins when it starts."
       }
       back={{ onClick: onBack }}
       next={{
@@ -162,7 +165,7 @@ export function StepNetwork({
             <p className="text-sm text-muted-foreground">
               {wifilessBoard
                 ? `${wifilessBoard.name} has no built-in WiFi, so it gets its network from Ethernet or a cellular modem. Set up WiFi only if a USB WiFi adapter is plugged in.`
-                : "This device gets its network from Ethernet or a cellular modem."}
+                : "This drone gets its network from Ethernet or a cellular modem."}
             </p>
             <Button
               type="button"
@@ -178,7 +181,7 @@ export function StepNetwork({
           <>
             {wifilessBoard ? <AdapterNote name={wifilessBoard.name} /> : null}
             <div className="flex flex-col gap-2">
-              <Label htmlFor="ssid">WiFi network (SSID)</Label>
+              <Label htmlFor="ssid">WiFi network</Label>
               <div className="flex items-start gap-2">
                 <Autocomplete
                   items={knownNetworks}
@@ -197,7 +200,7 @@ export function StepNetwork({
                     className="flex-1"
                     onBlur={() => setSsidTouched(true)}
                     aria-invalid={ssidMissing && ssidTouched}
-                    aria-describedby="ssid-help"
+                    aria-describedby={ssidMissing ? "ssid-help" : undefined}
                   />
                   <AutocompleteContent>
                     <AutocompleteEmpty>
@@ -215,30 +218,33 @@ export function StepNetwork({
                 </Autocomplete>
                 <Button
                   type="button"
-                  variant="secondary"
+                  variant="ghost"
+                  size="icon"
                   onClick={onRescan}
                   disabled={scanning}
+                  aria-label="Look for networks again"
+                  title="Look for networks again"
                 >
                   <RefreshCw className={scanning ? "animate-spin" : undefined} />
-                  {scanning ? "Scanning…" : "Rescan"}
                 </Button>
               </div>
-              <p
-                id="ssid-help"
-                className={
-                  ssidMissing && ssidTouched
-                    ? "text-sm text-destructive"
-                    : "text-sm text-muted-foreground"
-                }
-              >
-                {ssidMissing
-                  ? "Enter the network the device joins on first boot — without it the device never comes online."
-                  : "The device joins this network on first boot."}
-              </p>
+              {ssidMissing ? (
+                <p
+                  id="ssid-help"
+                  className={
+                    ssidTouched
+                      ? "text-sm text-destructive"
+                      : "text-sm text-muted-foreground"
+                  }
+                >
+                  Enter the WiFi the drone joins — without it the drone never
+                  comes online.
+                </p>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-2">
-              <Label htmlFor="password">WiFi password (optional)</Label>
+              <Label htmlFor="password">WiFi password</Label>
               <div className="flex gap-2">
                 <Input
                   id="password"
@@ -247,7 +253,9 @@ export function StepNetwork({
                   onChange={(e) => onPassword(e.currentTarget.value)}
                   className="flex-1"
                   aria-invalid={wifiPasswordInvalid}
-                  aria-describedby="password-help"
+                  aria-describedby={
+                    wifiPasswordInvalid ? "password-help" : undefined
+                  }
                 />
                 <Button
                   type="button"
@@ -259,129 +267,138 @@ export function StepNetwork({
                   {showPassword ? <EyeOff /> : <Eye />}
                 </Button>
               </div>
-              <p
-                id="password-help"
-                className={
-                  wifiPasswordInvalid
-                    ? "text-sm text-destructive"
-                    : "text-sm text-muted-foreground"
-                }
-              >
-                {wifiPasswordInvalid
-                  ? "A WiFi password is 8–63 characters — the device cannot join with this one."
-                  : "Leave blank for an open network."}
-              </p>
+              {wifiPasswordInvalid ? (
+                <p id="password-help" className="text-sm text-destructive">
+                  A WiFi password is 8–63 characters — the drone cannot join
+                  with this one.
+                </p>
+              ) : null}
             </div>
+          </>
+        )}
 
-            <div className="flex flex-col gap-2">
+        <AdvancedSection
+          id="network-advanced"
+          forceOpen={hostnameProblem || nameTaken}
+          summary={
+            <span className="font-normal">
+              · Drone name: {trimmedHostname || "none"}
+            </span>
+          }
+        >
+          <div className="flex flex-col gap-2">
+            <Label htmlFor="hostname">Drone name</Label>
+            <Input
+              id="hostname"
+              value={hostname}
+              onChange={(e) => onHostname(e.currentTarget.value)}
+              onFocus={(e) => {
+                if (hostnameGenerated) e.currentTarget.select();
+              }}
+              placeholder="e.g. falcon-01"
+              required
+              autoCapitalize="none"
+              autoCorrect="off"
+              spellCheck={false}
+              aria-invalid={!hostnameValid}
+              aria-describedby="hostname-help"
+            />
+            <p id="hostname-help" className="text-sm text-muted-foreground">
+              {hostnameEmpty ? (
+                <span className="text-destructive">
+                  Enter a drone name to continue.
+                </span>
+              ) : !hostnameValid ? (
+                <span className="text-destructive">
+                  Use lowercase letters, numbers, and hyphens only (e.g.
+                  falcon-01).
+                </span>
+              ) : nameTaken ? (
+                <span className="text-amber-600 dark:text-amber-400">
+                  <span className="font-medium">{trimmedHostname}</span> is
+                  already on your tailnet — Tailscale will name this one{" "}
+                  <span className="font-medium">{trimmedHostname}-1</span>, so
+                  the address above won't be the one it answers on.
+                </span>
+              ) : (
+                <>
+                  Reachable at{" "}
+                  <span className="font-medium text-foreground">
+                    {trimmedHostname}.local
+                  </span>
+                </>
+              )}
+            </p>
+            {nameTaken ? (
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
                 className="self-start"
-                disabled={
-                  ssidMissing || wifiPasswordInvalid || wifiTest.isPending
-                }
-                onClick={() => wifiTest.mutate({ ssid: trimmedSsid, password })}
+                onClick={() => onHostname(suggestion)}
               >
-                <Wifi className="size-4" />
-                {wifiTest.isPending && testedThis
-                  ? "Testing…"
-                  : "Test from this computer"}
+                Use {suggestion}
               </Button>
-              <p
-                id="wifi-test-result"
-                className={
-                  testedThis && wifiTest.isError
-                    ? "flex items-start gap-1.5 text-sm text-destructive"
-                    : testedThis && wifiTest.isSuccess
-                      ? "flex items-start gap-1.5 text-sm text-green-600 dark:text-green-400"
-                      : "text-sm text-muted-foreground"
-                }
+            ) : null}
+          </div>
+
+          {noWifi ? null : (
+            <>
+              <div className="flex flex-col gap-2">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="self-start"
+                  disabled={
+                    ssidMissing || wifiPasswordInvalid || wifiTest.isPending
+                  }
+                  onClick={() =>
+                    wifiTest.mutate({ ssid: trimmedSsid, password })
+                  }
+                >
+                  <Wifi className="size-4" />
+                  {wifiTest.isPending && testedThis
+                    ? "Testing…"
+                    : "Test from this computer"}
+                </Button>
+                <p
+                  id="wifi-test-result"
+                  className={
+                    testedThis && wifiTest.isError
+                      ? "flex items-start gap-1.5 text-sm text-destructive"
+                      : testedThis && wifiTest.isSuccess
+                        ? "flex items-start gap-1.5 text-sm text-green-600 dark:text-green-400"
+                        : "text-sm text-muted-foreground"
+                  }
+                >
+                  {testedThis && wifiTest.isError ? (
+                    <>
+                      <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                      {errorMessage(wifiTest.error, "The test could not run.")}
+                    </>
+                  ) : testedThis && wifiTest.isSuccess ? (
+                    <>
+                      <CircleCheck className="mt-0.5 size-4 shrink-0" />
+                      {wifiTest.data}
+                    </>
+                  ) : (
+                    "Joins this WiFi from this computer to check the password. This computer's WiFi switches to it."
+                  )}
+                </p>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => onNoWifi(true)}
+                className="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
               >
-                {testedThis && wifiTest.isError ? (
-                  <>
-                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                    {errorMessage(wifiTest.error, "The test could not run.")}
-                  </>
-                ) : testedThis && wifiTest.isSuccess ? (
-                  <>
-                    <CircleCheck className="mt-0.5 size-4 shrink-0" />
-                    {wifiTest.data}
-                  </>
-                ) : (
-                  "Optional: joins this network from this computer to check the password. This computer's WiFi switches to it."
-                )}
-              </p>
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onNoWifi(true)}
-              className="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
-            >
-              <Cable className="size-4" />
-              This device uses Ethernet or cellular only
-            </button>
-          </>
-        )}
-
-        <div className="flex flex-col gap-2">
-          <Label htmlFor="hostname">Hostname</Label>
-          <Input
-            id="hostname"
-            value={hostname}
-            onChange={(e) => onHostname(e.currentTarget.value)}
-            onFocus={(e) => {
-              if (hostnameGenerated) e.currentTarget.select();
-            }}
-            placeholder="e.g. falcon-01"
-            required
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            aria-invalid={!hostnameValid}
-            aria-describedby="hostname-help"
-          />
-          <p id="hostname-help" className="text-sm text-muted-foreground">
-            {hostnameEmpty ? (
-              <span className="text-destructive">
-                Enter a hostname to continue.
-              </span>
-            ) : !hostnameValid ? (
-              <span className="text-destructive">
-                Use lowercase letters, numbers, and hyphens only (e.g.
-                falcon-01).
-              </span>
-            ) : nameTaken ? (
-              <span className="text-amber-600 dark:text-amber-400">
-                <span className="font-medium">{trimmedHostname}</span> is
-                already on your tailnet — Tailscale will name this one{" "}
-                <span className="font-medium">{trimmedHostname}-1</span>, so the
-                address above won't be the one it answers on.
-              </span>
-            ) : (
-              <>
-                Reachable at{" "}
-                <span className="font-medium text-foreground">
-                  {trimmedHostname}.local
-                </span>
-
-              </>
-            )}
-          </p>
-          {nameTaken ? (
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              className="self-start"
-              onClick={() => onHostname(suggestion)}
-            >
-              Use {suggestion}
-            </Button>
-          ) : null}
-        </div>
+                <Cable className="size-4" />
+                This drone uses Ethernet or cellular only
+              </button>
+            </>
+          )}
+        </AdvancedSection>
       </div>
     </StepShell>
   );

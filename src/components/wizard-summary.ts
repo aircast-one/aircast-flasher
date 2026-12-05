@@ -191,7 +191,7 @@ export function buildSummary(input: SummaryInput): SummaryItem[] {
     { label: "Image", value: input.image, step: STEP.os },
     aircastd(input.aircastd),
     {
-      label: "Hostname",
+      label: "Drone name",
       value: hostname === "" ? "Image default" : `${hostname}.local`,
       step: STEP.network,
     },

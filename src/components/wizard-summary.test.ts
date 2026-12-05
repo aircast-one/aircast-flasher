@@ -55,9 +55,9 @@ test("names the aircastd going on the card, and that it isn't changed here", () 
 });
 
 test("reports the hostname as the address the device answers on", () => {
-  assert.equal(valueOf(base, "Hostname"), "falcon-01.local");
+  assert.equal(valueOf(base, "Drone name"), "falcon-01.local");
   assert.equal(
-    valueOf({ ...base, hostname: "  " }, "Hostname"),
+    valueOf({ ...base, hostname: "  " }, "Drone name"),
     "Image default",
   );
 });

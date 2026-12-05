@@ -1,6 +1,7 @@
 import { useState } from "react";
-import { ChevronRight, Globe, Lock, SquareTerminal, Swords } from "lucide-react";
+import { Globe, Lock, SquareTerminal, Swords } from "lucide-react";
 
+import { AdvancedSection } from "@/components/advanced-section";
 import { StepShell, focusField, type Problem } from "@/components/step-shell";
 import { FromBackup, SettingCard } from "@/components/setting-card";
 import { HelpPopover } from "@/components/help-popover";
@@ -109,8 +110,6 @@ export function StepAccess({
     fight.enabled &&
     access.sshMode === "key-only" &&
     access.sshKey.trim() === "";
-  const sshProblem = sshKeyInvalid || devicePasswordWeak || fightKeyMissing;
-  const [advancedOpen, setAdvancedOpen] = useState(false);
   const unreachable =
     rejoins === null &&
     (fightModeUnreachable(fight.enabled, tailnetKey, tailnetServer) ||
@@ -171,11 +170,21 @@ export function StepAccess({
       fix: focusField(field),
     })),
   ];
+  const advancedNeeded =
+    problems.length > 0 ||
+    tailnetKey.trim() !== "" ||
+    rejoins !== null ||
+    encryption.enabled ||
+    fight.enabled ||
+    marks.remote ||
+    marks.encryption ||
+    marks.fight ||
+    marks.ssh;
 
   return (
     <StepShell
       heading="Access"
-      description="How you'll get into this drone once it's running."
+      description="Most drones need nothing here. Click Next."
       back={{ onClick: onBack }}
       next={{
         label: "Next",
@@ -185,134 +194,127 @@ export function StepAccess({
       }}
     >
       <div className="flex max-w-xl flex-col gap-4">
-        <SettingCard
-          icon={<Globe />}
-          title="Remote access"
-          fromBackup={marks.remote}
-          description={
-            rejoins !== null
-              ? "Restored from the backup — no key needed"
-              : fight.enabled
-                ? "The only way in while fight mode is on"
-                : `Reach it from anywhere over ${remote.selfHosted ? "Headscale" : "Tailscale"}`
-          }
-          action={
-            <Switch
-              aria-label="Remote access"
-              checked={remoteOn || rejoins !== null}
-              disabled={fight.enabled || rejoins !== null}
-              onCheckedChange={onRemoteOn}
-            />
-          }
-        >
-          {rejoins !== null ? (
-            <p id="remote-rejoins" className="text-sm text-muted-foreground">
-              The backup holds {rejoins}'s tailnet identity, so on first boot
-              it rejoins your tailnet as the same node. No key is written. To
-              give it a new identity, choose New drone on the Network step.
-            </p>
-          ) : remoteOn ? (
-            <RemoteAccessSection
-              {...remoteFields}
-              controlServerValid={controlServerValid}
-              controlServerMissing={controlServerMissing}
-            />
-          ) : null}
-        </SettingCard>
-
-        <SettingCard
-          icon={<Lock />}
-          title="Disk encryption"
-          fromBackup={marks.encryption}
-          description={
-            encryptionAvailable
-              ? "A pulled card gives nothing away"
-              : `Needs Aircast OS v${ENCRYPTION_MIN_IMAGE} or newer — pick it in Operating system`
-          }
-          action={
-            <Switch
-              aria-label="Disk encryption"
-              disabled={!encryptionAvailable}
-              checked={encryption.enabled}
-              onCheckedChange={encryption.onEnabled}
-            />
-          }
-        >
-          {encryption.enabled ? <DiskEncryptionSection {...encryption} /> : null}
-        </SettingCard>
-
-        <SettingCard
-          icon={<Swords />}
-          title="Fight mode"
-          help={
-            <HelpPopover label="About fight mode" id="fight-mode-about">
-              <p>
-                No video is recorded, and the flight log, journal and flight
-                controller logs are wiped on every start. Only the tailnet gets
-                in.
-              </p>
-            </HelpPopover>
-          }
-          fromBackup={marks.fight}
-          description={
-            fight.available
-              ? "No logs on the drone"
-              : `Needs Aircast OS v${FIGHT_MIN_IMAGE} or newer — pick it in Operating system`
-          }
-          action={
-            <Switch
-              aria-label="Fight mode"
-              checked={fight.enabled}
-              disabled={!fight.available}
-              onCheckedChange={fight.onEnabled}
-            />
-          }
-        >
-          {fight.enabled && unreachable ? (
-            <p id="fight-mode-help" className="text-sm text-destructive">
-              Finish Remote access above to continue. In fight mode the
-              tailnet is the only way into this drone.
-            </p>
-          ) : null}
-        </SettingCard>
-
-        <details
+        <AdvancedSection
           id="access-advanced"
-          open={advancedOpen || sshProblem}
-          onToggle={(e) => setAdvancedOpen(e.currentTarget.open)}
-          className="group"
+          forceOpen={advancedNeeded}
+          summary={
+            <>
+              <span className="font-normal">
+                · SSH login: {sshModeLabel(access.sshMode)}
+              </span>
+              {marks.ssh ? <FromBackup /> : null}
+            </>
+          }
         >
-          <summary className="flex cursor-pointer list-none items-center gap-2 py-1 text-sm font-medium text-muted-foreground hover:text-foreground [&::-webkit-details-marker]:hidden">
-            <ChevronRight className="size-4 transition-transform group-open:rotate-90" />
-            Advanced
-            <span className="font-normal">
-              · SSH login: {sshModeLabel(access.sshMode)}
-            </span>
-            {marks.ssh ? <FromBackup /> : null}
-          </summary>
-          <div className="mt-3">
-            <SettingCard
-              icon={<SquareTerminal />}
-              title="SSH login"
-              fromBackup={marks.ssh}
-              description="Log in to the drone's shell"
-              action={
-                <SshModePicker
-                  value={access.sshMode}
-                  onChange={access.onSshMode}
-                />
-              }
-            >
-              <DeviceAccessSection
-                {...access}
-                sshKeyInvalid={sshKeyInvalid}
-                devicePasswordWeak={devicePasswordWeak && submitted}
-                fighting={fight.enabled}
-                fromBackup={marks.ssh}
+          <SettingCard
+            icon={<Globe />}
+            title="Remote access"
+            fromBackup={marks.remote}
+            description={
+              rejoins !== null
+                ? "Restored from the backup — no key needed"
+                : fight.enabled
+                  ? "The only way in while fight mode is on"
+                  : `Reach it from anywhere over ${remote.selfHosted ? "Headscale" : "Tailscale"}`
+            }
+            action={
+              <Switch
+                aria-label="Remote access"
+                checked={remoteOn || rejoins !== null}
+                disabled={fight.enabled || rejoins !== null}
+                onCheckedChange={onRemoteOn}
               />
-            </SettingCard>
-          </div>
-        </details>
+            }
+          >
+            {rejoins !== null ? (
+              <p id="remote-rejoins" className="text-sm text-muted-foreground">
+                The backup holds {rejoins}'s tailnet identity, so on first boot
+                it rejoins your tailnet as the same node. No key is written. To
+                give it a new identity, choose New drone on the Network step.
+              </p>
+            ) : remoteOn ? (
+              <RemoteAccessSection
+                {...remoteFields}
+                controlServerValid={controlServerValid}
+                controlServerMissing={controlServerMissing}
+              />
+            ) : null}
+          </SettingCard>
+
+          <SettingCard
+            icon={<Lock />}
+            title="Disk encryption"
+            fromBackup={marks.encryption}
+            description={
+              encryptionAvailable
+                ? "A pulled card gives nothing away"
+                : `Needs Aircast OS v${ENCRYPTION_MIN_IMAGE} or newer — pick it in Operating system`
+            }
+            action={
+              <Switch
+                aria-label="Disk encryption"
+                disabled={!encryptionAvailable}
+                checked={encryption.enabled}
+                onCheckedChange={encryption.onEnabled}
+              />
+            }
+          >
+            {encryption.enabled ? <DiskEncryptionSection {...encryption} /> : null}
+          </SettingCard>
+
+          <SettingCard
+            icon={<Swords />}
+            title="Fight mode"
+            help={
+              <HelpPopover label="About fight mode" id="fight-mode-about">
+                <p>
+                  No video is recorded, and the flight log, journal and flight
+                  controller logs are wiped on every start. Only the tailnet gets
+                  in.
+                </p>
+              </HelpPopover>
+            }
+            fromBackup={marks.fight}
+            description={
+              fight.available
+                ? "No logs on the drone"
+                : `Needs Aircast OS v${FIGHT_MIN_IMAGE} or newer — pick it in Operating system`
+            }
+            action={
+              <Switch
+                aria-label="Fight mode"
+                checked={fight.enabled}
+                disabled={!fight.available}
+                onCheckedChange={fight.onEnabled}
+              />
+            }
+          >
+            {fight.enabled && unreachable ? (
+              <p id="fight-mode-help" className="text-sm text-destructive">
+                Finish Remote access above to continue. In fight mode the
+                tailnet is the only way into this drone.
+              </p>
+            ) : null}
+          </SettingCard>
+
+          <SettingCard
+            icon={<SquareTerminal />}
+            title="SSH login"
+            fromBackup={marks.ssh}
+            description="Log in to the drone's shell"
+            action={
+              <SshModePicker value={access.sshMode} onChange={access.onSshMode} />
+            }
+          >
+            <DeviceAccessSection
+              {...access}
+              sshKeyInvalid={sshKeyInvalid}
+              devicePasswordWeak={devicePasswordWeak && submitted}
+              fighting={fight.enabled}
+              fromBackup={marks.ssh}
+            />
+          </SettingCard>
+        </AdvancedSection>
       </div>
     </StepShell>
   );

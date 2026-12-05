@@ -130,7 +130,7 @@ export const networkProblems = (p: {
         {
           field: "ssid",
           message:
-            "Enter the WiFi network the device joins, or choose Ethernet or cellular only",
+            "Enter the WiFi network the drone joins",
         },
       ]
     : []),
@@ -138,14 +138,14 @@ export const networkProblems = (p: {
     ? [{ field: "password", message: "Make the WiFi password 8–63 characters" }]
     : []),
   ...(p.hostname.trim() === ""
-    ? [{ field: "hostname", message: "Enter a hostname" }]
+    ? [{ field: "hostname", message: "Enter a drone name" }]
     : isValidHostname(p.hostname)
       ? []
       : [
           {
             field: "hostname",
             message:
-              "Use only lowercase letters, numbers and hyphens in the hostname",
+              "Use only lowercase letters, numbers and hyphens in the drone name",
           },
         ]),
 ];
