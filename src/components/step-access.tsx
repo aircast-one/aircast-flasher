@@ -3,6 +3,7 @@ import { ChevronRight, Globe, Lock, SquareTerminal, Swords } from "lucide-react"
 
 import { StepShell, focusField, type Problem } from "@/components/step-shell";
 import { FromBackup, SettingCard } from "@/components/setting-card";
+import { HelpPopover } from "@/components/help-popover";
 import type { BackupMarks } from "@/components/restore-card";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -243,6 +244,15 @@ export function StepAccess({
         <SettingCard
           icon={<Swords />}
           title="Fight mode"
+          help={
+            <HelpPopover label="About fight mode" id="fight-mode-about">
+              <p>
+                No video is recorded, and the flight log, journal and flight
+                controller logs are wiped on every start. Only the tailnet gets
+                in.
+              </p>
+            </HelpPopover>
+          }
           fromBackup={marks.fight}
           description={
             fight.available
@@ -258,20 +268,11 @@ export function StepAccess({
             />
           }
         >
-          {fight.enabled ? (
-            <div className="flex flex-col gap-2 text-sm text-muted-foreground">
-              <p>
-                No video is recorded, and the flight log, journal and flight
-                controller logs are wiped on every start. Only the tailnet gets
-                in.
-              </p>
-              {unreachable ? (
-                <p id="fight-mode-help" className="text-destructive">
-                  Finish Remote access above to continue. In fight mode the
-                  tailnet is the only way into this drone.
-                </p>
-              ) : null}
-            </div>
+          {fight.enabled && unreachable ? (
+            <p id="fight-mode-help" className="text-sm text-destructive">
+              Finish Remote access above to continue. In fight mode the
+              tailnet is the only way into this drone.
+            </p>
           ) : null}
         </SettingCard>
 

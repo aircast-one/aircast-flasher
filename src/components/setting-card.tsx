@@ -13,6 +13,7 @@ export function SettingCard({
   title,
   description,
   action,
+  help,
   fromBackup = false,
   children,
 }: {
@@ -20,6 +21,7 @@ export function SettingCard({
   title: string;
   description: ReactNode;
   action: ReactNode;
+  help?: ReactNode;
   fromBackup?: boolean;
   children?: ReactNode;
 }) {
@@ -32,6 +34,7 @@ export function SettingCard({
         <div className="flex min-w-0 flex-1 flex-col">
           <h2 className="flex items-center gap-2 text-sm font-medium">
             {title}
+            {help}
             {fromBackup ? <FromBackup /> : null}
           </h2>
           <p className="text-sm text-muted-foreground">{description}</p>

@@ -20,6 +20,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { HelpPopover } from "@/components/help-popover";
 import { Segmented } from "@/components/segmented";
 import {
   isHeadscaleApiKey,
@@ -259,11 +260,17 @@ export function RemoteAccessSection({
 
       <div className="flex flex-col gap-2">
         <div className="flex items-center justify-between gap-3">
-          <Label htmlFor="auth-key">
-            {selfHosted
-              ? "API key or pre-auth key"
-              : "API token or pre-auth key"}
-          </Label>
+          <div className="flex items-center gap-1.5">
+            <Label htmlFor="auth-key">
+              {selfHosted
+                ? "API key or pre-auth key"
+                : "API token or pre-auth key"}
+            </Label>
+            <HelpPopover label="About the key" id="auth-key-help">
+              <p>{keyHelp(selfHosted, minting)}</p>
+              {selfHosted && !minting ? <HeadscaleCommand /> : null}
+            </HelpPopover>
+          </div>
           {selfHosted ? null : <KeyLinks />}
         </div>
         <Input
@@ -279,9 +286,7 @@ export function RemoteAccessSection({
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          aria-describedby={
-            reused === null ? "auth-key-help" : "auth-key-reused auth-key-help"
-          }
+          aria-describedby={reused === null ? undefined : "auth-key-reused"}
         />
         {reused === null ? null : (
           <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
@@ -291,10 +296,6 @@ export function RemoteAccessSection({
             </p>
           </div>
         )}
-        <p id="auth-key-help" className="text-sm text-muted-foreground">
-          {keyHelp(selfHosted, minting)}
-        </p>
-        {selfHosted && !minting ? <HeadscaleCommand /> : null}
       </div>
 
       {needsUser ? (

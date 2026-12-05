@@ -477,9 +477,11 @@ describe("flasher wizard", () => {
     await $("button=Headscale").click();
     await $("#control-server").setValue(`http://127.0.0.1:${port}`);
     await $("#auth-key").setValue("hskey-api-abc-def");
+    await $('button[aria-label="About the key"]').click();
     await expect($("#auth-key-help")).toHaveText(
       expect.stringContaining("its own one-time key"),
     );
+    await browser.keys("Escape");
     await expect($("#headscale-user-error")).toHaveText(
       expect.stringContaining("Couldn't reach Headscale"),
     );
@@ -495,9 +497,11 @@ describe("flasher wizard", () => {
     await openRemoteAccess();
     await $("button=Tailscale").click();
     await $("#auth-key").setValue("tskey-api-abc-def");
+    await $('button[aria-label="About the key"]').click();
     await expect($("#auth-key-help")).toHaveText(
       expect.stringContaining("its own one-time key"),
     );
+    await browser.keys("Escape");
     await expect($("#headscale-user")).not.toBeDisplayed();
     await expect(problems()).not.toBeDisplayed();
     await $("#auth-key").clearValue();
