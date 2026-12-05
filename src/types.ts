@@ -158,6 +158,30 @@ export interface CloudCard {
   lastUnlockIp: string | null;
 }
 
+export interface CloudDeviceStatus {
+  version: string;
+  online: boolean;
+  at: string;
+  vehicle: { armed: boolean } | null;
+}
+
+export interface CloudDevice {
+  id: string;
+  name: string;
+  addresses: string[];
+  orgName: string;
+  status: CloudDeviceStatus | null;
+}
+
+export interface Software {
+  version: string;
+  candidate: string;
+  channel: string;
+  available: boolean;
+  phase: string;
+  checkError: string;
+}
+
 export interface WifiNetworks {
   current: string | null;
   nearby: string[];

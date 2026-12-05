@@ -28,6 +28,21 @@ pub async fn probe_devices(urls: Vec<String>) -> Vec<String> {
 }
 
 #[tauri::command]
+pub async fn device_software(url: String) -> Result<flasher_ops::update::Software, String> {
+    flasher_ops::update::status(&url).await
+}
+
+#[tauri::command]
+pub async fn check_device_software(url: String) -> Result<flasher_ops::update::Software, String> {
+    flasher_ops::update::check(&url).await
+}
+
+#[tauri::command]
+pub async fn update_device(url: String) -> Result<(), String> {
+    flasher_ops::update::install(&url).await
+}
+
+#[tauri::command]
 pub async fn tailscale_login(url: String) -> Result<String, String> {
     tailnet::tailscale_login(url).await
 }

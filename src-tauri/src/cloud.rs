@@ -1,6 +1,8 @@
 use std::sync::Mutex;
 
-use flasher_ops::cloud::{self, CloudCard, CloudKeyset, SignIn, SignInStatus, SIGNED_OUT};
+use flasher_ops::cloud::{
+    self, CloudCard, CloudDevice, CloudKeyset, SignIn, SignInStatus, SIGNED_OUT,
+};
 use tauri::State;
 
 struct Session {
@@ -104,5 +106,11 @@ pub async fn cloud_list_cards(state: State<'_, CloudState>) -> Result<Vec<CloudC
 #[tauri::command]
 pub async fn cloud_mark_lost(state: State<'_, CloudState>, id: String) -> Result<(), String> {
     let result = cloud::mark_lost(&state.token()?, &id).await;
+    state.forget_if_signed_out(result)
+}
+
+#[tauri::command]
+pub async fn cloud_list_devices(state: State<'_, CloudState>) -> Result<Vec<CloudDevice>, String> {
+    let result = cloud::list_devices(&state.token()?).await;
     state.forget_if_signed_out(result)
 }

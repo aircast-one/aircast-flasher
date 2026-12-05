@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { FAKE_CLOUD_URL } from "./e2e/fake-cloud";
 import { e2eConfigDir } from "./e2e/settings-file";
 
 const BINARY =
@@ -13,6 +14,7 @@ const BINARY =
   );
 
 const CONFIG_DIR = e2eConfigDir();
+process.env.AIRCAST_API_URL ??= FAKE_CLOUD_URL;
 
 interface TauriCapability {
   browserName: "tauri";

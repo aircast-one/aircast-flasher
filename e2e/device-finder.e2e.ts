@@ -5,6 +5,7 @@ import path from "node:path";
 
 import { browser, expect } from "@wdio/globals";
 
+import { FAKE_CLOUD_URL } from "./fake-cloud";
 import { e2eConfigDir } from "./settings-file";
 
 const ATTACH_TIMEOUT = 30_000;
@@ -331,7 +332,7 @@ describe("settings backups", () => {
         threshold: 1,
         tangUrls: [
           "https://tang.example.com",
-          "https://api.aircast.one/v1/tang/3f2a",
+          `${FAKE_CLOUD_URL}/v1/tang/3f2a`,
         ],
       },
       controlServer: "https://hs.example.com",

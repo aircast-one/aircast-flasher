@@ -13,6 +13,7 @@ import type {
   AircastdOutcome,
   Backup,
   CloudCard,
+  CloudDevice,
   CloudEnrollment,
   CloudKeyset,
   CloudSignIn,
@@ -28,6 +29,7 @@ import type {
   ListReleasesResponse,
   RestoreChoice,
   Settings,
+  Software,
   LocalTailscale,
   SshKeyIdentity,
   SshPublicKey,
@@ -185,6 +187,10 @@ export function cloudListCards(): Promise<CloudCard[]> {
   return invoke<CloudCard[]>("cloud_list_cards");
 }
 
+export function cloudListDevices(): Promise<CloudDevice[]> {
+  return invoke<CloudDevice[]>("cloud_list_devices");
+}
+
 export const cloudCheckSignIn = (): Promise<void> =>
   cloudListCards().then(() => undefined);
 
@@ -252,6 +258,18 @@ export function openDeviceWindow(url: string, title: string): Promise<void> {
 
 export function probeDevices(urls: string[]): Promise<string[]> {
   return invoke<string[]>("probe_devices", { urls });
+}
+
+export function deviceSoftware(url: string): Promise<Software> {
+  return invoke<Software>("device_software", { url });
+}
+
+export function checkDeviceSoftware(url: string): Promise<Software> {
+  return invoke<Software>("check_device_software", { url });
+}
+
+export function updateDevice(url: string): Promise<void> {
+  return invoke<void>("update_device", { url });
 }
 
 export function tailscaleLogin(url: string): Promise<string> {

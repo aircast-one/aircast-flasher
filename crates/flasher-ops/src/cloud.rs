@@ -73,6 +73,39 @@ pub struct CloudCard {
     pub last_unlock_ip: Option<String>,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudVehicle {
+    #[serde(default)]
+    pub armed: bool,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudDeviceStatus {
+    #[serde(default)]
+    pub version: String,
+    #[serde(default)]
+    pub online: bool,
+    #[serde(default)]
+    pub at: String,
+    #[serde(default)]
+    pub vehicle: Option<CloudVehicle>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CloudDevice {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub addresses: Vec<String>,
+    #[serde(alias = "org_name", default)]
+    pub org_name: String,
+    #[serde(default)]
+    pub status: Option<CloudDeviceStatus>,
+}
+
 async fn api_error(resp: reqwest::Response) -> String {
     let status = resp.status();
     let body = resp.text().await.unwrap_or_default();
@@ -173,6 +206,15 @@ pub async fn list_cards(session_token: &str) -> Result<Vec<CloudCard>, String> {
         .map_err(|e| format!("unexpected cards response: {e}"))
 }
 
+pub async fn list_devices(session_token: &str) -> Result<Vec<CloudDevice>, String> {
+    let request = client()?.get(format!("{}/v1/user/devices", api_base()));
+    authed(session_token, request)
+        .await?
+        .json::<Vec<CloudDevice>>()
+        .await
+        .map_err(|e| format!("unexpected drones response: {e}"))
+}
+
 pub async fn mark_lost(session_token: &str, id: &str) -> Result<(), String> {
     let request = client()?.post(format!("{}/v1/me/tang/keysets/{id}/lost", api_base()));
     authed(session_token, request).await.map(|_| ())
@@ -253,6 +295,22 @@ mod tests {
     }
 
     #[test]
+    fn a_cloud_drone_parses_with_and_without_a_status_report() {
+        let drones: Vec<CloudDevice> = serde_json::from_str(
+            r#"[{"id":"a","name":"falcon","org_id":"o","org_name":"Recon","addresses":["192.168.1.7","100.64.0.18"],
+                 "status":{"version":"v0.4.6","board":"rpi4","link":{"uplink":"wifi"},"vehicle":{"armed":true,"mode":"LOITER"},"at":"2026-12-05T10:00:00Z","online":true}},
+                {"id":"b","name":"owel","org_id":"o","org_name":"Recon"}]"#,
+        )
+        .unwrap();
+        let status = drones[0].status.as_ref().unwrap();
+        assert_eq!(drones[0].addresses.len(), 2);
+        assert_eq!(drones[0].org_name, "Recon");
+        assert!(status.online && status.vehicle.as_ref().unwrap().armed);
+        assert_eq!(status.version, "v0.4.6");
+        assert!(drones[1].status.is_none() && drones[1].addresses.is_empty());
+    }
+
+    #[test]
     fn a_created_key_set_keeps_its_advertisement_as_json() {
         let ks: CloudKeyset = serde_json::from_str(
             r#"{"id":"a","label":"x","url":"https://api.aircast.one/v1/tang/a","advertisement":{"payload":"p","signatures":[]}}"#,
@@ -264,6 +322,7 @@ mod tests {
     #[tokio::test]
     async fn a_missing_session_is_signed_out_without_a_request() {
         assert_eq!(list_cards("").await.unwrap_err(), SIGNED_OUT);
+        assert_eq!(list_devices("").await.unwrap_err(), SIGNED_OUT);
         assert_eq!(
             provision_device(" ", "falcon-01").await.unwrap_err(),
             SIGNED_OUT
