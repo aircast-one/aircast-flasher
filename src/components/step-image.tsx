@@ -12,6 +12,7 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import { formatBytes, formatDate } from "@/lib/format";
+import { cn } from "@/lib/utils";
 import type { SourceKind } from "@/components/wizard-types";
 import type { Board, Release } from "@/types";
 import { releaseLabel } from "./release-label";
@@ -26,6 +27,9 @@ function modelTitle(board: Board): string {
   const model = board.name.replace(`${board.maker} `, "");
   return /^\d/.test(model) ? board.name : model;
 }
+
+const rangeDetail = (range: Board[]): string =>
+  range.length === 1 ? range[0].detail : `${range.length} models`;
 
 function BetaNote({ board }: { board: Board }) {
   return (
@@ -73,6 +77,10 @@ export function StepImage({
 }) {
   const [pickedMaker, setPickedMaker] = useState<string | null>(null);
   const makers = [...new Set(boards.map((option) => option.maker))];
+  const supportedMakers = makers.filter((name) =>
+    boards.some((option) => option.maker === name && !option.beta),
+  );
+  const betaMakers = makers.filter((name) => !supportedMakers.includes(name));
   const maker = pickedMaker ?? board?.maker ?? null;
   const models = boards.filter((option) => option.maker === maker);
   const chosen = board !== null && board.maker === maker ? board : null;
@@ -121,39 +129,47 @@ export function StepImage({
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-3">
           <h2 className="text-sm font-medium">Which board is this card for?</h2>
-          <div
-            role="group"
-            aria-label="Board"
-            className="grid grid-cols-2 gap-3"
-          >
-            {makers.map((name) => {
+          <div role="group" aria-label="Board" className="flex flex-col gap-3">
+            {supportedMakers.map((name) => {
               const range = boards.filter((option) => option.maker === name);
               return (
                 <BoardCard
                   key={name}
                   compact
                   photo={boardPhoto(range[0].id)}
-                  title={
-                    <span className="flex flex-wrap items-center gap-x-2">
-                      {name}
-                      {range.every((option) => option.beta) ? (
-                        <span className="rounded-full bg-muted px-2 py-0.5 text-xs font-medium text-muted-foreground">
-                          Beta
-                        </span>
-                      ) : null}
-                    </span>
-                  }
+                  title={name}
                   selected={maker === name}
                   onClick={() => pickMaker(name)}
                 >
                   <span className="text-sm text-muted-foreground">
-                    {range.length === 1
-                      ? range[0].detail
-                      : `${range.length} models`}
+                    {rangeDetail(range)}
                   </span>
                 </BoardCard>
               );
             })}
+            {betaMakers.length > 0 ? (
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs text-muted-foreground">
+                  Other boards · beta
+                </span>
+                {betaMakers.map((name) => (
+                  <button
+                    key={name}
+                    type="button"
+                    aria-pressed={maker === name}
+                    onClick={() => pickMaker(name)}
+                    className={cn(
+                      "rounded-md border px-2.5 py-1 text-xs transition-colors outline-none focus-visible:ring-3 focus-visible:ring-ring/50",
+                      maker === name
+                        ? "border-primary bg-primary/10 text-foreground"
+                        : "border-border text-muted-foreground hover:border-primary/40 hover:text-foreground",
+                    )}
+                  >
+                    {name}
+                  </button>
+                ))}
+              </div>
+            ) : null}
           </div>
           {models.length > 1 ? (
             <div
