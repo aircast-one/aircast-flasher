@@ -130,4 +130,4 @@ async function main(daysBack) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  await main(Number(process.argv[2] ?? 3));
+  await main(Number(process.argv[2] ?? 7));

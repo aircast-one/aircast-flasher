@@ -490,6 +490,20 @@ that happened offline or died mid-flush ships on the next launch, and nothing is
 sent twice. Events written *before* consent are never sent — opting in marks the
 existing log as already shipped.
 
+### Counting installs that never opt in
+
+Opt-in events say nothing about installs whose owner chose No thanks. Every
+install still asks `downloads.aircast.one/flasher/latest.json` for updates and
+every installer is downloaded from there, so the **Edge usage** workflow copies
+those requests from Cloudflare's analytics into PostHog each night
+(`scripts/edge-usage.mjs`): `edge_update_check`, `edge_download` and
+`edge_update_download`, one event per OS, version and country with the request
+count and the number of distinct addresses (`installs`). No address or id
+leaves Cloudflare. Cloudflare's free plan sometimes samples or drops rows, so a
+sampled day is never sent and each run recopies the last seven days; event ids
+are fixed per day, so a recopied day does not count twice. The token is
+`CLOUDFLARE_ANALYTICS_TOKEN` (Analytics Read on the zone only).
+
 ## TODO before shipping
 
 - **Confirm `initFormat`** — the UI defaults to `cloud-init`; it must match the
