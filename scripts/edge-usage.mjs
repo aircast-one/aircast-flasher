@@ -93,14 +93,12 @@ async function requestsOn(day, token) {
   return body.data.viewer.zones[0]?.httpRequestsAdaptiveGroups ?? [];
 }
 
-export const isHistorical = (day, now) => day <= dayBefore(now, 3);
-
-async function ship(events, key, historical) {
+async function ship(events, key) {
   if (events.length === 0) return;
   const res = await fetch(POSTHOG_BATCH, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ api_key: key, historical_migration: historical, batch: events }),
+    body: JSON.stringify({ api_key: key, batch: events }),
   });
   if (!res.ok) throw new Error(`PostHog: ${res.status} ${await res.text()}`);
 }
@@ -116,7 +114,7 @@ async function main(daysBack) {
     if (sampling > 1)
       return { copied: false, line: `${day}: Cloudflare sampled 1 in ${sampling}, not copied` };
     const events = summarize(rows, day);
-    await ship(events, key, isHistorical(day, new Date()));
+    await ship(events, key);
     return {
       copied: true,
       line: `${day}: ${events
@@ -133,4 +131,4 @@ async function main(daysBack) {
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  await main(Number(process.argv[2] ?? 7));
+  await main(Number(process.argv[2] ?? 3));

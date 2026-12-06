@@ -7,7 +7,7 @@ on:
     inputs:
       days:
         description: Whole days before today to copy
-        default: "7"
+        default: "3"
 
 jobs:
   copy:
@@ -20,7 +20,7 @@ jobs:
           node-version: 22
 
       - name: Copy update checks and downloads from Cloudflare to PostHog
-        run: node scripts/edge-usage.mjs "${{ inputs.days || '7' }}"
+        run: node scripts/edge-usage.mjs "${{ inputs.days || '3' }}"
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
           POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}

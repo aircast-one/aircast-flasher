@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 
-import { classify, dayBefore, isHistorical, summarize } from "./edge-usage.mjs";
+import { classify, dayBefore, summarize } from "./edge-usage.mjs";
 
 const BROWSER =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
@@ -86,12 +86,6 @@ test("days back count whole UTC days before today", () => {
   assert.equal(dayBefore(now, 6), "2026-11-30");
 });
 
-test("days three or more back go through PostHog's historical import, newer ones through live capture", () => {
-  const now = new Date("2026-12-06T02:17:00Z");
-  assert.equal(isHistorical("2026-12-05", now), false);
-  assert.equal(isHistorical("2026-12-04", now), false);
-  assert.equal(isHistorical("2026-12-03", now), true);
-});
 
 test("aggregates never create a person in PostHog", () => {
   const [event] = summarize([row("/flasher/latest.json", UPDATER, "US", "1.1.1.1")], "2026-12-05");
