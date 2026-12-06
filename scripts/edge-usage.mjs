@@ -71,7 +71,8 @@ const QUERY = `query($zone: String!, $start: Time!, $end: Time!) {
   viewer { zones(filter: { zoneTag: $zone }) {
     httpRequestsAdaptiveGroups(limit: 10000, filter: {
       datetime_geq: $start, datetime_lt: $end,
-      clientRequestHTTPHost: "${HOST}", clientRequestPath_like: "/flasher/%"
+      clientRequestHTTPHost: "${HOST}", clientRequestPath_like: "/flasher/%",
+      clientRequestPath_neq: "/flasher/releases.json", userAgent_neq: "node"
     }) { count avg { sampleInterval } dimensions { clientRequestPath userAgent clientCountryName clientIP } }
   } }
 }`;
@@ -108,19 +109,25 @@ async function main(daysBack) {
   const days = Array.from({ length: daysBack }, (_, i) => dayBefore(new Date(), daysBack - i));
   const copyDay = async (day) => {
     const rows = await requestsOn(day, token);
+    const sampling = Math.max(1, ...rows.map((r) => r.avg?.sampleInterval ?? 1));
+    if (sampling > 1)
+      return { copied: false, line: `${day}: Cloudflare sampled 1 in ${sampling}, not copied` };
     const events = summarize(rows, day);
     await ship(events, key);
-    const sampling = Math.max(1, ...rows.map((r) => r.avg?.sampleInterval ?? 1));
-    return `${day}: ${rows.length} request groups, 1 in ${sampling} sampled → ${events
-      .map((e) => `${e.event} ${e.properties.os ?? ""} ${e.properties.country} ×${e.properties.requests}`)
-      .join(", ") || "nothing"}`;
+    return {
+      copied: true,
+      line: `${day}: ${events
+        .map((e) => `${e.event} ${e.properties.os ?? ""} ${e.properties.country} ×${e.properties.requests}`)
+        .join(", ") || "nothing"}`,
+    };
   };
   const results = await days.reduce(
     async (done, day) => [...(await done), await copyDay(day)],
     Promise.resolve([]),
   );
-  console.log(results.join("\n"));
+  console.log(results.map((r) => r.line).join("\n"));
+  if (results.some((r) => !r.copied)) process.exitCode = 1;
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href)
-  await main(Number(process.argv[2] ?? 1));
+  await main(Number(process.argv[2] ?? 3));
