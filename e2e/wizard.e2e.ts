@@ -256,7 +256,7 @@ describe("flasher wizard", () => {
     await waitForHeading("Diagnostics");
     const consent = $('[data-testid="consent-step"]');
     await expect(consent).toHaveText(
-      expect.stringContaining("never includes your network name"),
+      expect.stringContaining("Never your WiFi name or password"),
     );
     await expect(
       $('nav[aria-label="Setup steps"]').$("button*=Network"),

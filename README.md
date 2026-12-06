@@ -445,12 +445,14 @@ Every run writes wide events (a JSON object per line) to a local log. The
 One line per event. `download` and `flash` are correlated by `job_id`:
 
 ```json
-{"event":"flash","job_id":"5f2…","app_version":"0.1.1","os":"macos","arch":"aarch64",
+{"event":"flash","timestamp":"2026-12-06T18:36:02.746Z","job_id":"5f2…","app_version":"0.1.1","os":"macos","arch":"aarch64",
  "outcome":"failed","duration_ms":91000,"error":"write to device: Input/output error",
  "wifi":true,"hostname":true,"ssh":"password","init_format":"cloud-init",
  "image_bytes":3800000000,"compressed":true,"verified":false,"failed_at":"write",
  "decompress_ms":21000,"write_ms":70000,"write_mbps":54.3}
 ```
+
+Each line carries the `timestamp` it was written at, and PostHog gets that time rather than the time of the send, so a run flushed on a later launch keeps its order.
 
 Recorded: outcome, the phase a failure happened in, per-phase durations, write
 throughput, image size, and *whether* each setting was used. Never recorded: the

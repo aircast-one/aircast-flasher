@@ -11,15 +11,15 @@ export function StepConsent({
   return (
     <StepShell
       heading="Diagnostics"
-      description="One question before your first card. You can change it any time from Diagnostics in the sidebar."
+      description="When a card fails to write, diagnostics show us where, so we can fix it for everyone. You can turn them off any time in the sidebar."
       back={{ label: "No thanks", onClick: () => onAnswer(false) }}
       next={{ label: "Share", onClick: () => onAnswer(true) }}
     >
       <div data-testid="consent-step">
         <SettingCard
           icon={<BarChart3 />}
-          title="Share anonymous diagnostics"
-          description="Which step failed and how fast the card wrote. It never includes your network name, passphrase, keys, or hostname."
+          title="Help us fix failed cards"
+          description="Anonymous: which steps you reach, whether the card wrote and how fast. Never your WiFi name or password, keys or drone name."
           action={null}
         />
       </div>

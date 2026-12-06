@@ -24,11 +24,33 @@ pub fn log_path(app: &AppHandle) -> Result<PathBuf, String> {
 
 pub fn record<T: Serialize>(app: &AppHandle, event: &T) {
     let Ok(path) = log_path(app) else { return };
-    let Ok(line) = serde_json::to_string(event) else {
+    let Ok(value) = serde_json::to_value(event) else {
         return;
     };
-    append_line(&path, &line);
+    append_line(&path, &stamped(value, chrono::Utc::now()).to_string());
     flush(app);
+}
+
+fn stamped(event: serde_json::Value, now: chrono::DateTime<chrono::Utc>) -> serde_json::Value {
+    merge(
+        event,
+        serde_json::json!({ "timestamp": now.to_rfc3339_opts(chrono::SecondsFormat::Millis, true) }),
+    )
+}
+
+fn batch_item(props: serde_json::Value, distinct_id: &str) -> serde_json::Value {
+    let at = props
+        .get("timestamp")
+        .map(|t| serde_json::json!({ "timestamp": t }))
+        .unwrap_or_else(|| serde_json::json!({}));
+    merge(
+        serde_json::json!({
+            "event": props.get("event").and_then(|e| e.as_str()).unwrap_or("event"),
+            "distinct_id": distinct_id,
+            "properties": props,
+        }),
+        at,
+    )
 }
 
 #[tauri::command]
@@ -71,13 +93,7 @@ async fn flush_now(app: &AppHandle) -> Option<()> {
     let batch: Vec<serde_json::Value> = log[sent..]
         .lines()
         .filter_map(|line| serde_json::from_str::<serde_json::Value>(line).ok())
-        .map(|props| {
-            serde_json::json!({
-                "event": props.get("event").and_then(|e| e.as_str()).unwrap_or("event"),
-                "distinct_id": id,
-                "properties": props,
-            })
-        })
+        .map(|props| batch_item(props, &id))
         .collect();
     if batch.is_empty() {
         return Some(());
@@ -553,6 +569,33 @@ mod tests {
             serde_json::json!("not an object"),
         );
         assert_eq!(merged["event"], "app_start");
+    }
+
+    #[test]
+    fn every_recorded_event_carries_the_moment_it_happened() {
+        let at = chrono::DateTime::parse_from_rfc3339("2026-12-06T18:36:02.746Z")
+            .unwrap()
+            .with_timezone(&chrono::Utc);
+        let event = stamped(serde_json::json!({ "event": "step_view" }), at);
+        assert_eq!(event["timestamp"], "2026-12-06T18:36:02.746Z");
+        assert_eq!(event["event"], "step_view");
+    }
+
+    #[test]
+    fn a_shipped_event_keeps_its_own_time_not_the_flush_time() {
+        let item = batch_item(
+            serde_json::json!({ "event": "flash", "timestamp": "2026-12-06T18:36:02.746Z" }),
+            "install-1",
+        );
+        assert_eq!(item["timestamp"], "2026-12-06T18:36:02.746Z");
+        assert_eq!(item["event"], "flash");
+        assert_eq!(item["distinct_id"], "install-1");
+    }
+
+    #[test]
+    fn an_event_logged_before_timestamps_ships_without_one() {
+        let item = batch_item(serde_json::json!({ "event": "app_start" }), "install-1");
+        assert!(item.get("timestamp").is_none());
     }
 
     #[test]
