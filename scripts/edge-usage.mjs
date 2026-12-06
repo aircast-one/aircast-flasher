@@ -52,6 +52,7 @@ export function summarize(rows, day) {
     uuid: eventUuid(`${day}|${key}`),
     timestamp: `${day}T12:00:00Z`,
     properties: {
+      $process_person_profile: false,
       day,
       os: g.os,
       version: g.version,
@@ -92,12 +93,14 @@ async function requestsOn(day, token) {
   return body.data.viewer.zones[0]?.httpRequestsAdaptiveGroups ?? [];
 }
 
-async function ship(events, key) {
+export const isHistorical = (day, now) => day <= dayBefore(now, 3);
+
+async function ship(events, key, historical) {
   if (events.length === 0) return;
   const res = await fetch(POSTHOG_BATCH, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ api_key: key, batch: events }),
+    body: JSON.stringify({ api_key: key, historical_migration: historical, batch: events }),
   });
   if (!res.ok) throw new Error(`PostHog: ${res.status} ${await res.text()}`);
 }
@@ -113,7 +116,7 @@ async function main(daysBack) {
     if (sampling > 1)
       return { copied: false, line: `${day}: Cloudflare sampled 1 in ${sampling}, not copied` };
     const events = summarize(rows, day);
-    await ship(events, key);
+    await ship(events, key, isHistorical(day, new Date()));
     return {
       copied: true,
       line: `${day}: ${events
