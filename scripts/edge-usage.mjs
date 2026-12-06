@@ -72,7 +72,7 @@ const QUERY = `query($zone: String!, $start: Time!, $end: Time!) {
     httpRequestsAdaptiveGroups(limit: 10000, filter: {
       datetime_geq: $start, datetime_lt: $end,
       clientRequestHTTPHost: "${HOST}", clientRequestPath_like: "/flasher/%"
-    }) { count dimensions { clientRequestPath userAgent clientCountryName clientIP } }
+    }) { count avg { sampleInterval } dimensions { clientRequestPath userAgent clientCountryName clientIP } }
   } }
 }`;
 
@@ -110,7 +110,8 @@ async function main(daysBack) {
     const rows = await requestsOn(day, token);
     const events = summarize(rows, day);
     await ship(events, key);
-    return `${day}: ${rows.length} request groups → ${events
+    const sampling = Math.max(1, ...rows.map((r) => r.avg?.sampleInterval ?? 1));
+    return `${day}: ${rows.length} request groups, 1 in ${sampling} sampled → ${events
       .map((e) => `${e.event} ${e.properties.os ?? ""} ${e.properties.country} ×${e.properties.requests}`)
       .join(", ") || "nothing"}`;
   };
