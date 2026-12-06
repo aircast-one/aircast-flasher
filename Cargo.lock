@@ -30,7 +30,7 @@ dependencies = [
 
 [[package]]
 name = "aircast-flasher"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "axum",
  "chrono",
@@ -1440,7 +1440,7 @@ checksum = "5baebc0774151f905a1a2cc41989300b1e6fbb29aff0ceffa1064fdd3088d582"
 
 [[package]]
 name = "flasher-cli"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "clap",
  "flasher-ops",
@@ -1457,7 +1457,7 @@ dependencies = [
 
 [[package]]
 name = "flasher-core"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "fatfs",
  "fscommon",
@@ -1477,7 +1477,7 @@ dependencies = [
 
 [[package]]
 name = "flasher-ops"
-version = "0.3.12"
+version = "0.3.13"
 dependencies = [
  "base64 0.22.1",
  "byte-unit",
