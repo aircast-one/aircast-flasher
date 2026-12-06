@@ -1,0 +1,26 @@
+name: Edge usage
+
+on:
+  schedule:
+    - cron: "17 2 * * *"
+  workflow_dispatch:
+    inputs:
+      days:
+        description: Whole days before today to copy
+        default: "1"
+
+jobs:
+  copy:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Copy update checks and downloads from Cloudflare to PostHog
+        run: node scripts/edge-usage.mjs "${{ inputs.days || '1' }}"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_ANALYTICS_TOKEN }}
+          POSTHOG_KEY: ${{ secrets.POSTHOG_KEY }}
