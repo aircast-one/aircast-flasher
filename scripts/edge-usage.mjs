@@ -106,14 +106,17 @@ async function main(daysBack) {
   const key = process.env.POSTHOG_KEY;
   if (!token || !key) throw new Error("Set CLOUDFLARE_API_TOKEN and POSTHOG_KEY");
   const days = Array.from({ length: daysBack }, (_, i) => dayBefore(new Date(), daysBack - i));
-  const results = await Promise.all(
-    days.map(async (day) => {
-      const events = summarize(await requestsOn(day, token), day);
-      await ship(events, key);
-      return `${day}: ${events
-        .map((e) => `${e.event} ${e.properties.os ?? ""} ${e.properties.country} ×${e.properties.requests}`)
-        .join(", ") || "nothing"}`;
-    }),
+  const copyDay = async (day) => {
+    const rows = await requestsOn(day, token);
+    const events = summarize(rows, day);
+    await ship(events, key);
+    return `${day}: ${rows.length} request groups → ${events
+      .map((e) => `${e.event} ${e.properties.os ?? ""} ${e.properties.country} ×${e.properties.requests}`)
+      .join(", ") || "nothing"}`;
+  };
+  const results = await days.reduce(
+    async (done, day) => [...(await done), await copyDay(day)],
+    Promise.resolve([]),
   );
   console.log(results.join("\n"));
 }
