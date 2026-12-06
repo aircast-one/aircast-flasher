@@ -500,8 +500,10 @@ those requests from Cloudflare's analytics into PostHog each night
 `edge_update_download`, one event per OS, version and country with the request
 count and the number of distinct addresses (`installs`). No address or id
 leaves Cloudflare. Cloudflare's free plan sometimes samples or drops rows, so a
-sampled day is never sent and each run recopies the last seven days; event ids
-are fixed per day, so a recopied day does not count twice. The token is
+sampled day is never sent and each run recopies the last three days; event ids
+are fixed per day, so a recopied day does not count twice. PostHog drops events
+dated more than about three days back, so a longer window or a backfill does not
+land. The token is
 `CLOUDFLARE_ANALYTICS_TOKEN` (Analytics Read on the zone only).
 
 ## TODO before shipping
