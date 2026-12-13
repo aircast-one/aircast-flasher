@@ -37,7 +37,9 @@ import type {
   DownloadProgress,
   InitFormat,
   Release,
+  Settings,
   SshMode,
+  TailnetKey,
   TailscaleConfig,
   WifiConfig,
 } from "@/types";
@@ -172,9 +174,11 @@ function App() {
   const localPath = settings.localImagePath;
   const fightMode = settings.fightMode;
   const [showPassword, setShowPassword] = useState(false);
-  const authKey = settings.authKey;
-  const setAuthKey = (authKey: string) =>
-    update({ authKey, authKeyWrittenTo: null });
+  const savedKey = settings.selfHosted ? settings.headscale : settings.tailscale;
+  const keyPatch = (key: TailnetKey): Partial<Settings> =>
+    settings.selfHosted ? { headscale: key } : { tailscale: key };
+  const authKey = savedKey.key;
+  const setAuthKey = (key: string) => update(keyPatch({ key, writtenTo: null }));
   const setSshMode = (sshMode: SshMode) => update({ sshMode });
   const devicePassword = settings.devicePassword;
   const setDevicePassword = (devicePassword: string) =>
@@ -547,12 +551,13 @@ function App() {
       update({
         ...(vars.tailscale === null || mintsKeys(vars.tailscale.authKey)
           ? {}
-          : {
-              authKeyWrittenTo: {
+          : keyPatch({
+              key: authKey,
+              writtenTo: {
                 hostname: written,
                 at: new Date().toISOString(),
               },
-            }),
+            })),
         ...(remembered
           ? {}
           : {
@@ -715,7 +720,7 @@ function App() {
         ? board.name
         : null,
     authKey: tailnetKey,
-    keyWrittenTo: settings.authKeyWrittenTo,
+    keyWrittenTo: savedKey.writtenTo,
     controlServer: tailnetServer,
     sshMode,
     sshKey,
@@ -1031,7 +1036,7 @@ function App() {
                 onControlServer: setControlServer,
                 authKey,
                 onAuthKey: setAuthKey,
-                keyWrittenTo: settings.authKeyWrittenTo,
+                keyWrittenTo: savedKey.writtenTo,
                 enabled: remoteAccess,
                 onEnabled: (remoteAccess) => update({ remoteAccess }),
                 selfHosted: settings.selfHosted,

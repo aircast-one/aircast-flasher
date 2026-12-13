@@ -15,6 +15,13 @@ pub struct KeyWrite {
 
 #[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
 #[serde(default, rename_all = "camelCase")]
+pub struct TailnetKey {
+    pub key: String,
+    pub written_to: Option<KeyWrite>,
+}
+
+#[derive(Serialize, Deserialize, Default, Clone, PartialEq, Debug)]
+#[serde(default, rename_all = "camelCase")]
 pub struct Settings {
     pub ssid: Option<String>,
     pub hostname: Option<String>,
@@ -29,8 +36,8 @@ pub struct Settings {
     pub tang_threshold: u32,
     pub tang_cloud: bool,
     pub cloud_link: Option<bool>,
-    pub auth_key: String,
-    pub auth_key_written_to: Option<KeyWrite>,
+    pub tailscale: TailnetKey,
+    pub headscale: TailnetKey,
     pub remote_access: Option<bool>,
     pub self_hosted: bool,
     pub headscale_user: String,
@@ -68,10 +75,44 @@ fn settings_path(app: &AppHandle) -> Result<PathBuf, String> {
     Ok(dir.join(SETTINGS_FILE))
 }
 
+#[derive(Deserialize, Default)]
+#[serde(default, rename_all = "camelCase")]
+struct SingleKey {
+    auth_key: String,
+    auth_key_written_to: Option<KeyWrite>,
+}
+
+fn with_single_key(settings: Settings, old: SingleKey) -> Settings {
+    let key = old.auth_key.trim().to_string();
+    let headscale = key.starts_with(flasher_ops::authkey::HEADSCALE_PREFIX)
+        || (!key.starts_with(flasher_ops::authkey::TAILSCALE_PREFIX) && settings.self_hosted);
+    let slot = TailnetKey {
+        key,
+        written_to: old.auth_key_written_to,
+    };
+    match (slot.key.is_empty(), headscale) {
+        (true, _) => settings,
+        (false, true) => Settings {
+            headscale: slot,
+            ..settings
+        },
+        (false, false) => Settings {
+            tailscale: slot,
+            ..settings
+        },
+    }
+}
+
 fn load_from(path: &Path) -> Settings {
     std::fs::read_to_string(path)
         .ok()
-        .and_then(|raw| serde_json::from_str(&raw).ok())
+        .and_then(|raw| {
+            let settings = serde_json::from_str(&raw).ok()?;
+            Some(with_single_key(
+                settings,
+                serde_json::from_str(&raw).unwrap_or_default(),
+            ))
+        })
         .unwrap_or_default()
 }
 
@@ -212,11 +253,17 @@ mod tests {
             tang_threshold: 1,
             tang_cloud: false,
             cloud_link: Some(false),
-            auth_key: "hskey-auth-abc".into(),
-            auth_key_written_to: Some(KeyWrite {
-                hostname: "falcon-01".into(),
-                at: "2026-11-01T00:24:00.000Z".into(),
-            }),
+            tailscale: TailnetKey {
+                key: "tskey-auth-abc".into(),
+                written_to: None,
+            },
+            headscale: TailnetKey {
+                key: "hskey-auth-abc".into(),
+                written_to: Some(KeyWrite {
+                    hostname: "falcon-01".into(),
+                    at: "2026-11-01T00:24:00.000Z".into(),
+                }),
+            },
             remote_access: Some(true),
             self_hosted: true,
             headscale_user: "pilots".into(),
@@ -316,12 +363,85 @@ mod tests {
         save_to(&path, &sample()).expect("seed");
         merge_into(
             &path,
-            patch(serde_json::json!({ "authKey": "hskey-auth-fresh", "authKeyWrittenTo": null })),
+            patch(serde_json::json!({ "headscale": { "key": "hskey-auth-fresh", "writtenTo": null } })),
         )
         .expect("new key");
         let saved = load_from(&path);
-        assert_eq!(saved.auth_key, "hskey-auth-fresh");
-        assert_eq!(saved.auth_key_written_to, None);
+        assert_eq!(
+            saved.headscale,
+            TailnetKey {
+                key: "hskey-auth-fresh".into(),
+                written_to: None
+            }
+        );
+        assert_eq!(saved.tailscale, sample().tailscale);
+    }
+
+    #[test]
+    fn switching_provider_keeps_each_providers_key() {
+        let path = temp_path("switch");
+        save_to(&path, &sample()).expect("seed");
+        merge_into(&path, patch(serde_json::json!({ "selfHosted": false }))).expect("tailscale");
+        merge_into(&path, patch(serde_json::json!({ "selfHosted": true }))).expect("headscale");
+        let saved = load_from(&path);
+        assert_eq!(saved.tailscale, sample().tailscale);
+        assert_eq!(saved.headscale, sample().headscale);
+    }
+
+    #[test]
+    fn the_old_single_key_moves_to_the_slot_its_prefix_names() {
+        let written =
+            serde_json::json!({ "hostname": "falcon-01", "at": "2026-11-01T00:24:00.000Z" });
+        let cases = [
+            ("tskey-api-abc", true, "tailscale"),
+            ("tskey-auth-abc", false, "tailscale"),
+            ("hskey-api-abc", false, "headscale"),
+            ("hskey-auth-abc", true, "headscale"),
+            ("0123abcd", true, "headscale"),
+            ("0123abcd", false, "tailscale"),
+        ];
+        assert!(cases.iter().all(|(key, self_hosted, slot)| {
+            let path = temp_path(&format!("migrate-{key}-{self_hosted}"));
+            std::fs::write(
+                &path,
+                serde_json::json!({ "authKey": key, "authKeyWrittenTo": written, "selfHosted": self_hosted })
+                    .to_string(),
+            )
+            .expect("seed");
+            let saved = load_from(&path);
+            let (moved, other) = match *slot {
+                "headscale" => (saved.headscale, saved.tailscale),
+                _ => (saved.tailscale, saved.headscale),
+            };
+            moved.key == *key
+                && moved.written_to.map(|w| w.hostname).as_deref() == Some("falcon-01")
+                && other == TailnetKey::default()
+        }));
+    }
+
+    #[test]
+    fn the_old_single_key_is_dropped_once_settings_are_saved() {
+        let path = temp_path("migrate-save");
+        std::fs::write(&path, r#"{"authKey":"tskey-api-abc","selfHosted":true}"#).expect("seed");
+        merge_into(
+            &path,
+            patch(serde_json::json!({ "headscale": { "key": "hskey-auth-new" } })),
+        )
+        .expect("save");
+        let raw = std::fs::read_to_string(&path).expect("read");
+        assert!(!raw.contains("authKey"));
+        let saved = load_from(&path);
+        assert_eq!(saved.tailscale.key, "tskey-api-abc");
+        assert_eq!(saved.headscale.key, "hskey-auth-new");
+    }
+
+    #[test]
+    fn no_old_key_leaves_both_slots_empty() {
+        let path = temp_path("migrate-none");
+        std::fs::write(&path, r#"{"authKey":"  ","selfHosted":true}"#).expect("seed");
+        let saved = load_from(&path);
+        assert_eq!(saved.tailscale, TailnetKey::default());
+        assert_eq!(saved.headscale, TailnetKey::default());
     }
 
     #[test]

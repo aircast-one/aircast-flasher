@@ -4,8 +4,8 @@ use reqwest::{RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
-const HEADSCALE_PREFIX: &str = "hskey-";
-const TAILSCALE_PREFIX: &str = "tskey-";
+pub const HEADSCALE_PREFIX: &str = "hskey-";
+pub const TAILSCALE_PREFIX: &str = "tskey-";
 const HEADSCALE_API_PREFIX: &str = "hskey-api-";
 const TAILSCALE_API_PREFIX: &str = "tskey-api-";
 const TAILSCALE_KEYS_URL: &str = "https://api.tailscale.com/api/v2/tailnet/-/keys";

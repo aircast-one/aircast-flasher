@@ -136,6 +136,32 @@ function savedSettings(): Record<string, unknown> {
     : {};
 }
 
+const savedKey = (provider: "tailscale" | "headscale"): string | undefined =>
+  (savedSettings()[provider] as { key?: string } | undefined)?.key;
+
+const HERON_BACKUP_ID = "heron-20261104120000";
+
+function seedHeadscaleBackup() {
+  fs.mkdirSync(path.dirname(backupFile(HERON_BACKUP_ID)), { recursive: true });
+  fs.writeFileSync(
+    backupFile(HERON_BACKUP_ID),
+    JSON.stringify({
+      format: 1,
+      hostname: "heron",
+      created: "2026-11-04T12:00:00Z",
+      card: {
+        fightMode: false,
+        passwordLogin: false,
+        encryption: null,
+        controlServer: "https://hs.example.com",
+        tailnetNode: false,
+      },
+      files: [],
+    }),
+    { mode: 0o600 },
+  );
+}
+
 async function waitForHeading(text: string) {
   await browser
     .waitUntil(async () => (await heading()) === text, {
@@ -468,8 +494,8 @@ describe("flasher wizard", () => {
     await waitForHeading("Storage");
 
     await backToStep("Access");
-    await $("button=Tailscale").click();
     await $("#auth-key").clearValue();
+    await $("button=Tailscale").click();
   });
 
   it("lists the Headscale users with the API key, and says when the server can't be reached", async () => {
@@ -525,12 +551,56 @@ describe("flasher wizard", () => {
     await expectBlocked("Next", "pick Tailscale");
 
     await $("button=Tailscale").click();
+    await expect($("#auth-key")).toHaveValue("");
     await expect($("#auth-key-mismatch")).not.toBeDisplayed();
     await expect(problems()).not.toBeDisplayed();
-    await $("#auth-key").clearValue();
     await $("button=Headscale").click();
+    await $("#auth-key").clearValue();
     await $("#control-server").clearValue();
     await $("button=Tailscale").click();
+  });
+
+  it("keeps a key per control server, so neither a switch nor a restore sends one to the other", async () => {
+    await onAccessStep();
+    await openRemoteAccess();
+    await $("button=Tailscale").click();
+    await $("#auth-key").setValue("tskey-auth-mine");
+    await $("button=Headscale").click();
+    await expect($("#auth-key")).toHaveValue("");
+    await $("#control-server").setValue("https://hs.example.com");
+    await $("#auth-key").setValue("hskey-auth-mine");
+    await $("button=Tailscale").click();
+    await expect($("#auth-key")).toHaveValue("tskey-auth-mine");
+    await $("button=Headscale").click();
+    await expect($("#auth-key")).toHaveValue("hskey-auth-mine");
+    await $("button=Tailscale").click();
+    await browser.waitUntil(
+      () =>
+        savedKey("tailscale") === "tskey-auth-mine" &&
+        savedKey("headscale") === "hskey-auth-mine" &&
+        savedSettings().selfHosted === false,
+      { timeout: 10_000, timeoutMsg: `each control server's key never reached ${settingsFile()}` },
+    );
+
+    seedHeadscaleBackup();
+    await backToStep("Network");
+    await $('[role="switch"][aria-label="Restore settings"]').click();
+    await pickDrone("heron");
+    await $("button*=New drone").click();
+    await $("button=Next").click();
+    await waitForHeading("Access");
+    await openRemoteAccess();
+    await expect($("#control-server")).toHaveValue("https://hs.example.com");
+    await expect($("#auth-key")).toHaveValue("hskey-auth-mine");
+    await expect($("#auth-key-mismatch")).not.toBeExisting();
+
+    await $("#auth-key").clearValue();
+    await $("#control-server").clearValue();
+    await $("button=Tailscale").click();
+    await $("#auth-key").clearValue();
+    await backToStep("Network");
+    await $('[role="switch"][aria-label="Restore settings"]').click();
+    fs.rmSync(backupFile(HERON_BACKUP_ID));
   });
 
   it("keeps the caret where it is when editing the control server", async () => {
@@ -570,7 +640,7 @@ describe("flasher wizard", () => {
           saved.remoteAccess !== false &&
           saved.selfHosted === true &&
           saved.controlServer === "https://hs.example.com" &&
-          saved.authKey === "hskey-auth-keep" &&
+          savedKey("headscale") === "hskey-auth-keep" &&
           saved.sshMode === "password" &&
           saved.devicePassword === "drone-pass-1"
         );
@@ -586,7 +656,7 @@ describe("flasher wizard", () => {
       timeoutMsg: "turning remote access off was not saved",
     });
     expect(savedSettings().controlServer).toBe("https://hs.example.com");
-    expect(savedSettings().authKey).toBe("hskey-auth-keep");
+    expect(savedKey("headscale")).toBe("hskey-auth-keep");
 
     await remote.click();
     await $("button=Headscale").click();

@@ -189,6 +189,11 @@ export interface WifiNetworks {
   country: string | null;
 }
 
+export interface TailnetKey {
+  key: string;
+  writtenTo: KeyWrite | null;
+}
+
 export interface Settings {
   ssid: string | null;
   hostname: string | null;
@@ -203,8 +208,8 @@ export interface Settings {
   tangThreshold: number;
   tangCloud: boolean;
   cloudLink: boolean | null;
-  authKey: string;
-  authKeyWrittenTo: KeyWrite | null;
+  tailscale: TailnetKey;
+  headscale: TailnetKey;
   remoteAccess: boolean | null;
   selfHosted: boolean;
   headscaleUser: string;

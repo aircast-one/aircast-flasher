@@ -14,10 +14,13 @@ const POSTHOG_URL: &str = "https://us.i.posthog.com/batch/";
 const POSTHOG_KEY: Option<&str> = option_env!("POSTHOG_KEY");
 
 pub fn log_path(app: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app
-        .path()
-        .app_log_dir()
-        .map_err(|e| format!("No log directory: {e}"))?;
+    let dir = match crate::settings::e2e_dir() {
+        Some(dir) => dir,
+        None => app
+            .path()
+            .app_log_dir()
+            .map_err(|e| format!("No log directory: {e}"))?,
+    };
     std::fs::create_dir_all(&dir).map_err(|e| format!("Failed to create log directory: {e}"))?;
     Ok(dir.join(LOG_FILE))
 }
