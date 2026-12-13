@@ -6,6 +6,7 @@ import {
   fightModeUnreachable,
   isInvalidWifiPassword,
   isWeakDevicePassword,
+  keyProviderMismatch,
   listsNetwork,
   networkChoices,
   needsControlServer,
@@ -113,6 +114,23 @@ test("a Headscale API key mints per card and needs the user it joins as", () => 
   assert.equal(needsHeadscaleUser(true, "hskey-api-abc-def", "pilots"), false);
   assert.equal(needsHeadscaleUser(true, "hskey-auth-abc-def", ""), false);
   assert.equal(needsHeadscaleUser(false, "hskey-api-abc-def", ""), false);
+});
+
+test("a key from the other control server is refused on the Access step", () => {
+  assert.match(
+    keyProviderMismatch(true, " tskey-api-abc-def") ?? "",
+    /Tailscale key, but the control server is Headscale/,
+  );
+  assert.match(keyProviderMismatch(true, "tskey-auth-abc") ?? "", /pick Tailscale/);
+  assert.match(
+    keyProviderMismatch(false, "hskey-api-abc-def") ?? "",
+    /Headscale key, but the control server is Tailscale/,
+  );
+  assert.match(keyProviderMismatch(false, "hskey-auth-abc") ?? "", /pick Headscale/);
+  assert.equal(keyProviderMismatch(false, "tskey-api-abc-def"), null);
+  assert.equal(keyProviderMismatch(true, "hskey-api-abc-def"), null);
+  assert.equal(keyProviderMismatch(true, "0123456789abcdef"), null);
+  assert.equal(keyProviderMismatch(true, ""), null);
 });
 
 test("API keys from either control server mint keys, pre-auth keys don't", () => {

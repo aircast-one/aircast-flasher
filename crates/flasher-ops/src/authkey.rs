@@ -4,6 +4,8 @@ use reqwest::{RequestBuilder, StatusCode};
 use serde::de::DeserializeOwned;
 use serde::Deserialize;
 
+const HEADSCALE_PREFIX: &str = "hskey-";
+const TAILSCALE_PREFIX: &str = "tskey-";
 const HEADSCALE_API_PREFIX: &str = "hskey-api-";
 const TAILSCALE_API_PREFIX: &str = "tskey-api-";
 const TAILSCALE_KEYS_URL: &str = "https://api.tailscale.com/api/v2/tailnet/-/keys";
@@ -16,6 +18,23 @@ pub fn is_headscale_api_key(key: &str) -> bool {
 
 pub fn is_api_key(key: &str) -> bool {
     is_headscale_api_key(key) || key.trim().starts_with(TAILSCALE_API_PREFIX)
+}
+
+const TAILSCALE_KEY_ON_HEADSCALE: &str = "A Tailscale key only works with Tailscale, not a self-hosted control server — leave out the control server, or use a Headscale key (hskey-…)";
+const HEADSCALE_KEY_ON_TAILSCALE: &str = "A Headscale key needs the Headscale control server URL";
+
+pub fn provider_mismatch(control_server: &str, key: &str) -> Option<&'static str> {
+    let key = key.trim();
+    let self_hosted = !control_server.trim().is_empty();
+    match (
+        self_hosted,
+        key.starts_with(TAILSCALE_PREFIX),
+        key.starts_with(HEADSCALE_PREFIX),
+    ) {
+        (true, true, _) => Some(TAILSCALE_KEY_ON_HEADSCALE),
+        (false, _, true) => Some(HEADSCALE_KEY_ON_TAILSCALE),
+        _ => None,
+    }
 }
 
 #[derive(Deserialize)]
@@ -152,20 +171,13 @@ async fn mint_tailscale(api_key: &str) -> Result<String, String> {
 
 pub async fn resolve(control_server: &str, key: &str, user: &str) -> Result<String, String> {
     let key = key.trim();
-    let self_hosted = !control_server.trim().is_empty();
-    match (key, self_hosted) {
-        (k, true) if k.starts_with(HEADSCALE_API_PREFIX) => {
-            mint_headscale(control_server, k, user).await
+    match provider_mismatch(control_server, key) {
+        Some(problem) => Err(problem.to_string()),
+        None if key.starts_with(HEADSCALE_API_PREFIX) => {
+            mint_headscale(control_server, key, user).await
         }
-        (k, false) if k.starts_with(HEADSCALE_API_PREFIX) => {
-            Err("A Headscale API key needs the Headscale control server URL".to_string())
-        }
-        (k, false) if k.starts_with(TAILSCALE_API_PREFIX) => mint_tailscale(k).await,
-        (k, true) if k.starts_with(TAILSCALE_API_PREFIX) => Err(
-            "A Tailscale API access token only works with Tailscale, not a self-hosted control server"
-                .to_string(),
-        ),
-        (k, _) => Ok(k.to_string()),
+        None if key.starts_with(TAILSCALE_API_PREFIX) => mint_tailscale(key).await,
+        None => Ok(key.to_string()),
     }
 }
 
@@ -221,5 +233,22 @@ mod tests {
             .await
             .unwrap_err()
             .contains("only works with Tailscale"));
+    }
+
+    #[test]
+    fn a_key_must_belong_to_the_control_server_it_is_sent_to() {
+        let headscale = "https://hs.example.com";
+        assert!(provider_mismatch(headscale, " tskey-api-abc")
+            .unwrap()
+            .contains("only works with Tailscale"));
+        assert!(provider_mismatch(headscale, "tskey-auth-abc")
+            .unwrap()
+            .contains("only works with Tailscale"));
+        assert!(provider_mismatch(" ", "hskey-auth-abc")
+            .unwrap()
+            .contains("control server URL"));
+        assert_eq!(provider_mismatch(headscale, "hskey-api-abc"), None);
+        assert_eq!(provider_mismatch("", "tskey-api-abc"), None);
+        assert_eq!(provider_mismatch(headscale, "0123456789abcdef"), None);
     }
 }

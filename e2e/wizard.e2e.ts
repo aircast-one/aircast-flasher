@@ -513,6 +513,26 @@ describe("flasher wizard", () => {
     await $("#auth-key").clearValue();
   });
 
+  it("stops a Tailscale API token sent to a Headscale server on the Access step", async () => {
+    await onAccessStep();
+    await openRemoteAccess();
+    await $("button=Headscale").click();
+    await $("#control-server").setValue("https://hs.example.com");
+    await $("#auth-key").setValue("tskey-api-abc-def");
+    await expect($("#auth-key-mismatch")).toHaveText(
+      expect.stringContaining("This is a Tailscale key"),
+    );
+    await expectBlocked("Next", "pick Tailscale");
+
+    await $("button=Tailscale").click();
+    await expect($("#auth-key-mismatch")).not.toBeDisplayed();
+    await expect(problems()).not.toBeDisplayed();
+    await $("#auth-key").clearValue();
+    await $("button=Headscale").click();
+    await $("#control-server").clearValue();
+    await $("button=Tailscale").click();
+  });
+
   it("keeps the caret where it is when editing the control server", async () => {
     await onAccessStep();
     await openRemoteAccess();

@@ -69,6 +69,7 @@ import {
   defaultSshMode,
   isWeakDevicePassword,
   joinsTailnet,
+  keyProviderMismatch,
   networkChoices,
 } from "@/components/step-network.validation";
 import { useSettings } from "@/lib/use-settings";
@@ -187,6 +188,7 @@ function App() {
   const tailnetKey = remoteAccess && !rejoins ? authKey : "";
   const tailnetServer = settings.selfHosted ? settings.controlServer : "";
   const headscaleUser = settings.headscaleUser;
+  const keyMismatch = keyProviderMismatch(settings.selfHosted, tailnetKey);
 
   const encryptEnabled = settings.encryption;
   const [tangServers, setTangServerRows] = useState<TangServer[]>([
@@ -652,6 +654,9 @@ function App() {
           },
         ]
       : []),
+    ...(keyMismatch === null
+      ? []
+      : [{ message: keyMismatch, fix: () => setStep(STEP.access) }]),
     ...(needsHeadscaleUser(settings.selfHosted, tailnetKey, headscaleUser)
       ? [
           {

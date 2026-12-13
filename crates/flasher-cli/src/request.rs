@@ -227,9 +227,13 @@ pub fn problems(request: &FlashRequest, detected_keys: usize) -> Vec<String> {
             .filter(|url| !(url.starts_with("http://") || url.starts_with("https://")))
             .map(|_| "The control server must be an http(s):// URL".to_string()),
         tailnet
-            .filter(|t| flasher_ops::authkey::is_headscale_api_key(&t.auth_key))
-            .filter(|t| t.control_server.is_none())
-            .map(|_| "A Headscale API key needs the Headscale control server URL".to_string()),
+            .and_then(|t| {
+                flasher_ops::authkey::provider_mismatch(
+                    t.control_server.as_deref().unwrap_or(""),
+                    &t.auth_key,
+                )
+            })
+            .map(String::from),
         tailnet
             .filter(|t| flasher_ops::authkey::is_headscale_api_key(&t.auth_key))
             .filter(|t| t.user.as_deref().unwrap_or("").trim().is_empty())
@@ -617,11 +621,11 @@ fn with_card(
     });
     let control_server = Some(card.control_server.clone())
         .filter(|server| !rejoins && !server.is_empty())
-        .filter(|_| {
-            request
-                .tailscale
-                .as_ref()
-                .is_some_and(|t| t.control_server.is_none())
+        .filter(|server| {
+            request.tailscale.as_ref().is_some_and(|t| {
+                t.control_server.is_none()
+                    && flasher_ops::authkey::provider_mismatch(server, &t.auth_key).is_none()
+            })
         });
 
     let taken = [
@@ -844,10 +848,27 @@ mod tests {
         assert_eq!(
             problems(&with(None, None), 1),
             [
-                "A Headscale API key needs the Headscale control server URL",
+                "A Headscale key needs the Headscale control server URL",
                 "A Headscale API key needs the user the drone joins as",
             ]
         );
+    }
+
+    #[test]
+    fn a_tailscale_key_is_refused_before_the_write_when_a_control_server_is_given() {
+        let on_headscale = |auth_key: &str| FlashRequest {
+            tailscale: Some(TailnetRequest {
+                auth_key: auth_key.into(),
+                control_server: Some("https://hs.example.com".into()),
+                user: None,
+            }),
+            ..request()
+        };
+        assert!(["tskey-api-abc-def", "tskey-auth-abc"].iter().all(|key| {
+            problems(&on_headscale(key), 1)
+                .iter()
+                .any(|p| p.contains("only works with Tailscale"))
+        }));
     }
 
     #[test]
@@ -918,7 +939,7 @@ mod tests {
         let (new_drone, taken) = with_card(
             FlashRequest {
                 tailscale: Some(TailnetRequest {
-                    auth_key: "tskey-auth-x".into(),
+                    auth_key: "hskey-auth-x".into(),
                     control_server: None,
                     user: None,
                 }),
@@ -948,6 +969,27 @@ mod tests {
             &"disk encryption, 2 of 2 key servers: https://tang.example.com, Aircast Cloud"
                 .to_string()
         ));
+    }
+
+    #[test]
+    fn a_tailscale_key_keeps_tailscale_over_the_backups_control_server() {
+        let (new_drone, taken) = with_card(
+            FlashRequest {
+                tailscale: Some(TailnetRequest {
+                    auth_key: "tskey-api-abc-def".into(),
+                    control_server: None,
+                    user: None,
+                }),
+                ..restoring(false)
+            },
+            &card(),
+            "falcon",
+        );
+        assert_eq!(new_drone.tailscale.unwrap().control_server, None);
+        assert!(
+            !taken.iter().any(|t| t.contains("control server")),
+            "{taken:?}"
+        );
     }
 
     #[test]

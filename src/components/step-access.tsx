@@ -31,6 +31,7 @@ import {
   isInvalidSshKey,
   isValidControlServer,
   isWeakDevicePassword,
+  keyProviderMismatch,
   minDevicePassword,
   needsControlServer,
   needsHeadscaleUser,
@@ -93,6 +94,7 @@ export function StepAccess({
   const tailnetKey = remoteOn && rejoins === null ? remote.authKey : "";
   const tailnetServer = remote.selfHosted ? remote.controlServer : "";
 
+  const keyMismatch = keyProviderMismatch(remote.selfHosted, tailnetKey);
   const controlServerValid = isValidControlServer(remote.controlServer);
   const controlServerMissing = needsControlServer(
     remote.selfHosted,
@@ -157,6 +159,9 @@ export function StepAccess({
               },
         ]
       : []),
+    ...(keyMismatch === null
+      ? []
+      : [{ message: keyMismatch, fix: focusField("auth-key") }]),
     ...(needsHeadscaleUser(remote.selfHosted, tailnetKey, remote.headscaleUser)
       ? [
           {

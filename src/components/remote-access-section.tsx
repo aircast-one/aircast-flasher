@@ -24,6 +24,7 @@ import { HelpPopover } from "@/components/help-popover";
 import { Segmented } from "@/components/segmented";
 import {
   isHeadscaleApiKey,
+  keyProviderMismatch,
   mintsKeys,
   reusedKeyNotice,
 } from "@/components/step-network.validation";
@@ -217,6 +218,11 @@ export function RemoteAccessSection({
     onSelfHosted(provider === "headscale");
   };
   const reused = reusedKeyNotice(keyWrittenTo, authKey);
+  const mismatch = keyProviderMismatch(selfHosted, authKey);
+  const describedBy = [
+    mismatch === null ? null : "auth-key-mismatch",
+    reused === null ? null : "auth-key-reused",
+  ].filter((id) => id !== null);
   const minting = mintsKeys(authKey);
   const needsUser = selfHosted && isHeadscaleApiKey(authKey);
 
@@ -286,8 +292,16 @@ export function RemoteAccessSection({
           autoCapitalize="none"
           autoCorrect="off"
           spellCheck={false}
-          aria-describedby={reused === null ? undefined : "auth-key-reused"}
+          aria-invalid={mismatch !== null}
+          aria-describedby={
+            describedBy.length === 0 ? undefined : describedBy.join(" ")
+          }
         />
+        {mismatch === null ? null : (
+          <p id="auth-key-mismatch" className="text-sm text-destructive">
+            {mismatch}
+          </p>
+        )}
         {reused === null ? null : (
           <div className="flex items-start gap-2 rounded-md border border-amber-500/40 bg-amber-500/10 px-3 py-2">
             <TriangleAlert className="mt-0.5 size-4 shrink-0 text-amber-600 dark:text-amber-400" />

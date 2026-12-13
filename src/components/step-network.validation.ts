@@ -52,6 +52,18 @@ export const isHeadscaleApiKey = (authKey: string): boolean =>
 export const mintsKeys = (authKey: string): boolean =>
   /^(hskey|tskey)-api-/.test(authKey.trim());
 
+export function keyProviderMismatch(
+  selfHosted: boolean,
+  authKey: string,
+): string | null {
+  const key = authKey.trim();
+  return selfHosted && key.startsWith("tskey-")
+    ? "This is a Tailscale key, but the control server is Headscale — pick Tailscale, or paste a Headscale key (hskey-…)"
+    : !selfHosted && key.startsWith("hskey-")
+      ? "This is a Headscale key, but the control server is Tailscale — pick Headscale, or paste a Tailscale key (tskey-…)"
+      : null;
+}
+
 export const needsHeadscaleUser = (
   selfHosted: boolean,
   authKey: string,
