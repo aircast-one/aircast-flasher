@@ -124,6 +124,8 @@ pub struct ProvisionConfig {
     pub cloud_enroll: Option<CloudEnrollment>,
     #[serde(default)]
     pub aircastd: Option<crate::AircastdUpdate>,
+    #[serde(default)]
+    pub extensions: Vec<crate::CardExtension>,
     pub init_format: InitFormat,
 }
 

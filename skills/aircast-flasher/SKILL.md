@@ -33,6 +33,7 @@ commands:
 | `cards` | `list_cards` | array of `{path, name, size, size_human, mounted, mount_points}`; empty means no card inserted |
 | `devices` | `list_devices` | `{tailnet, devices: [{name, address, ip}], offline: [names], notAnswering: [names]}` |
 | `releases` | `list_releases` | `{releases: [{version, prerelease, created_at, image}], min_card_bytes}` |
+| `extensions` | `list_extensions` | array of `{id, name, summary, size, needsInternet}`; needs Aircast OS v1.1.0 or newer, empty for older ones |
 | `find NAME` | `find_device` | `{address}` — `null` until the drone has booted |
 | `backups list` | `list_backups` | array of `{id, hostname, created, card}`, newest first; `card` is `null` for backups from an older aircastd |
 
@@ -96,6 +97,7 @@ the disk always comes from what the computer reports — never from a guess.
 | Headscale, fresh key per card | `AIRCAST_TAILSCALE_KEY=hskey-api-…` + `--control-server URL` + `--headscale-user NAME` | `tailscale: {authKey: "hskey-api-…", controlServer, user}` |
 | Disk encryption | `--tang http://10.0.0.5:7500` (repeatable), `--threshold N`, `--cloud-unlock`, `--recovery-file PATH` | `encryption: {tangServers, threshold, cloudUnlock, recoveryFile}` |
 | Fight mode | `--fight` | `fightMode: true` |
+| Extensions installed on first boot | `--extension ID`, repeat for more | `extensions: ["aircast-flightlog"]` |
 | Restore a backup | `--restore ID --same-drone` or `--new-drone` | `restore: {backup: ID, sameDrone}` |
 
 Pass secrets (WiFi password, device password, tailnet key) through the

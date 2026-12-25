@@ -18,9 +18,6 @@ const SSH_MODES: { value: SshMode; label: string }[] = [
   { value: "disabled", label: "Off" },
 ];
 
-export const sshModeLabel = (mode: SshMode): string =>
-  SSH_MODES.find((m) => m.value === mode)?.label ?? mode;
-
 const OTHER_KEY = "other";
 
 export function SshModePicker({
@@ -296,7 +293,7 @@ export function DeviceAccessSection({
           </Hint>
         ) : fighting ? (
           <Hint id="device-password-help">
-            At least {minDevicePassword(fighting)} characters — fight mode
+            At least {minDevicePassword(fighting)} characters — no-trace mode
             won't keep the default login.
           </Hint>
         ) : devicePassword === "" ? (
@@ -329,7 +326,7 @@ export function DeviceAccessSection({
       ) : sshKey.trim() === "" ? (
         <Hint id="ssh-key-help" tone="warn">
           {fighting
-            ? "No key yet — add one, pick Password, or turn SSH off. Fight mode won't leave the default login on."
+            ? "No key yet — add one, pick Password, or turn SSH off. No-trace mode won't leave the default login on."
             : "No key yet — the default pi / raspberry login stays on."}
         </Hint>
       ) : (

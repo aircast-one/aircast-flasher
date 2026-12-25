@@ -217,6 +217,45 @@ pub fn restore_contents(bytes: &[u8], same_drone: bool) -> Result<String, String
     serde_json::to_string(&marked).map_err(|e| e.to_string())
 }
 
+pub fn name_contents(bytes: &[u8]) -> Result<String, String> {
+    const IDENTITY: &str = "/var/lib/tailscale/tailscaled.state";
+    const CONNECTION: [&str; 2] = [
+        "/var/lib/aircastd/tailscale.json",
+        "/var/lib/aircast-tailscale/tailscale.json",
+    ];
+    header(bytes)?;
+    let bundle: serde_json::Value =
+        serde_json::from_slice(bytes).map_err(|_| NOT_A_BACKUP.to_string())?;
+    let kept: Vec<&serde_json::Value> = bundle["files"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|file| {
+            file["path"]
+                .as_str()
+                .is_some_and(|path| path == IDENTITY || CONNECTION.contains(&path))
+        })
+        .collect();
+    if !kept.iter().any(|file| file["path"] == IDENTITY) {
+        return Err(
+            "This backup doesn't hold the drone's tailnet identity, so its name can't be taken over"
+                .to_string(),
+        );
+    }
+    Ok(serde_json::json!({
+        "format": bundle["format"],
+        "hostname": bundle["hostname"],
+        "created": bundle["created"],
+        "sameDrone": true,
+        "files": kept,
+    })
+    .to_string())
+}
+
+pub fn name_file(dir: &Path, id: &str) -> Result<String, String> {
+    name_contents(&read(dir, id)?)
+}
+
 pub fn restore_file(dir: &Path, id: &str, same_drone: bool) -> Result<String, String> {
     restore_contents(&read(dir, id)?, same_drone)
 }
@@ -574,6 +613,51 @@ mod tests {
             assert_eq!(restored["hostname"], "falcon");
             assert_eq!(restored["format"], 1);
         });
+    }
+
+    #[test]
+    fn taking_over_a_name_carries_the_tailnet_identity_and_no_settings() {
+        let backup = |paths: &[&str]| {
+            serde_json::json!({
+                "format": 1,
+                "hostname": "falcon",
+                "created": "2026-11-01T12:00:00Z",
+                "card": {"fightMode": true},
+                "files": paths
+                    .iter()
+                    .map(|path| serde_json::json!({"path": path, "mode": 384, "data": "e30="}))
+                    .collect::<Vec<_>>(),
+            })
+            .to_string()
+        };
+        let whole = backup(&[
+            "/etc/NetworkManager/system-connections/home.nmconnection",
+            "/var/lib/aircastd/identity.json",
+            "/var/lib/aircastd/tailscale.json",
+            "/var/lib/tailscale/tailscaled.state",
+        ]);
+        let taken = json(&name_contents(whole.as_bytes()).unwrap());
+        let paths: Vec<&str> = taken["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| file["path"].as_str().unwrap())
+            .collect();
+        assert_eq!(
+            paths,
+            [
+                "/var/lib/aircastd/tailscale.json",
+                "/var/lib/tailscale/tailscaled.state"
+            ]
+        );
+        assert_eq!(taken["sameDrone"], true);
+        assert_eq!(taken["format"], 1);
+        assert!(taken.get("card").is_none());
+        assert!(
+            name_contents(backup(&["/var/lib/aircastd/tailscale.json"]).as_bytes())
+                .unwrap_err()
+                .contains("tailnet identity")
+        );
     }
 
     #[test]

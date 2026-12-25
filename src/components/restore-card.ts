@@ -55,6 +55,11 @@ export function restoreProblems(
     : [];
 }
 
+export const serverPreset = (card: BackupCard): Partial<Settings> => ({
+  selfHosted: card.controlServer !== "",
+  ...(card.controlServer === "" ? {} : { controlServer: card.controlServer }),
+});
+
 export const cardPreset = (card: BackupCard): Partial<Settings> => ({
   fightMode: card.fightMode,
   ...(card.fightMode ? { remoteAccess: true } : {}),
@@ -67,14 +72,23 @@ export const cardPreset = (card: BackupCard): Partial<Settings> => ({
         tangCloud: card.encryption.cloud,
       }
     : {}),
-  selfHosted: card.controlServer !== "",
-  ...(card.controlServer === "" ? {} : { controlServer: card.controlServer }),
+  ...serverPreset(card),
 });
 
 export const rejoinsTailnet = (
   card: BackupCard | null,
   sameDrone: boolean | null,
 ): boolean => sameDrone === true && card?.tailnetNode === true;
+
+export const backupToKeepName = (
+  name: string,
+  backups: Backup[],
+): Backup | null => {
+  const drone = droneBackups(backups).find(
+    (d) => d.hostname.toLowerCase() === name.toLowerCase(),
+  );
+  return drone?.newest.card?.tailnetNode ? drone.newest : null;
+};
 
 export interface BackupMarks {
   remote: boolean;

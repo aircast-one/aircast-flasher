@@ -55,7 +55,8 @@ mod tests {
 
     #[test]
     fn accepts_the_flattened_advertisement_tangd_serves() {
-        let adv = r#"{"payload":"eyJrZXlzIjpbXX0","protected":"eyJhbGciOiJFUzUxMiJ9","signature":"abc"}"#;
+        let adv =
+            r#"{"payload":"eyJrZXlzIjpbXX0","protected":"eyJhbGciOiJFUzUxMiJ9","signature":"abc"}"#;
         assert!(validate_adv(adv).is_ok());
     }
 

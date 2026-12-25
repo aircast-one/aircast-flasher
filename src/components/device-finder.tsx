@@ -187,7 +187,7 @@ function useNewTailnetPeer(
 function RestoreNote({ host }: { host: string }) {
   return (
     <span id="finder-restore">
-      This card is restoring {host}'s settings, so it restarts once more on
+      This card applies {host}'s backup, so it restarts once more on
       first boot — allow a few extra minutes.
     </span>
   );
@@ -435,7 +435,7 @@ export function DeviceWaiting({
       <div className="flex flex-col gap-1 text-xs text-muted-foreground">
         {restore === null ? null : <RestoreNote host={restore.host} />}
         <span>
-          Fight mode turns off its hotspot and blocks every other network, so it
+          No-trace mode turns off its hotspot and blocks every other network, so it
           only shows up once it{" "}
           {restore?.rejoins
             ? `rejoins your private network as ${restore.host}.`
@@ -449,7 +449,7 @@ export function DeviceWaiting({
       <span>
         {restore === null
           ? "The first start takes a few minutes and it restarts once — don't unplug it."
-          : `The first start takes a few minutes and it restarts twice, the second time to restore ${restore.host}'s settings — don't unplug it.`}{" "}
+          : `The first start takes a few minutes and it restarts twice, the second time to apply ${restore.host}'s backup — don't unplug it.`}{" "}
         {restore?.rejoins
           ? `It rejoins your private network as ${restore.host}, with the identity from the backup.`
           : remoteEnrolled

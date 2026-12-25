@@ -24,8 +24,10 @@ import { HelpPopover } from "@/components/help-popover";
 import { Segmented } from "@/components/segmented";
 import {
   isHeadscaleApiKey,
+  isValidControlServer,
   keyProviderMismatch,
   mintsKeys,
+  needsControlServer,
   reusedKeyNotice,
 } from "@/components/step-network.validation";
 import { errorMessage } from "@/lib/format";
@@ -197,8 +199,7 @@ export interface RemoteAccessProps {
   onSelfHosted: (v: boolean) => void;
   headscaleUser: string;
   onHeadscaleUser: (v: string) => void;
-  controlServerValid: boolean;
-  controlServerMissing: boolean;
+  rejoins: string | null;
 }
 
 export function RemoteAccessSection({
@@ -211,9 +212,14 @@ export function RemoteAccessSection({
   onSelfHosted,
   headscaleUser,
   onHeadscaleUser,
-  controlServerValid,
-  controlServerMissing,
+  rejoins,
 }: RemoteAccessProps) {
+  const controlServerValid = isValidControlServer(controlServer);
+  const controlServerMissing = needsControlServer(
+    selfHosted,
+    controlServer,
+    authKey,
+  );
   const pickProvider = (provider: Provider) => {
     onSelfHosted(provider === "headscale");
   };
@@ -225,6 +231,15 @@ export function RemoteAccessSection({
   ].filter((id) => id !== null);
   const minting = mintsKeys(authKey);
   const needsUser = selfHosted && isHeadscaleApiKey(authKey);
+
+  if (rejoins !== null)
+    return (
+      <p id="remote-rejoins" className="text-sm">
+        The backup holds {rejoins}'s tailnet identity, so on first boot it
+        rejoins your tailnet as the same node. No key is written. To give it a
+        new identity, change that on the Network step.
+      </p>
+    );
 
   return (
     <>

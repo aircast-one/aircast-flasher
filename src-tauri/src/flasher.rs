@@ -138,6 +138,16 @@ pub async fn prepare_aircastd(image: String) -> AircastdOutcome {
 }
 
 #[tauri::command]
+pub async fn list_extensions(image: String) -> Result<flasher_ops::extensions::Listing, String> {
+    flasher_ops::extensions::list(&image).await
+}
+
+#[tauri::command]
+pub async fn search_extensions(query: String) -> Result<Vec<String>, String> {
+    flasher_ops::store::search(&query).await
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn flash_image(
     app_handle: AppHandle,
@@ -153,8 +163,10 @@ pub async fn flash_image(
     fight_mode: bool,
     restore: Option<crate::backup::RestoreChoice>,
     cloud_enroll: Option<flasher_ops::CloudEnrollment>,
+    extensions: Vec<String>,
+    extension_settings: flasher_ops::extensions::ExtensionSettings,
     init_format: flasher_ops::InitFormat,
-) -> Result<AircastdOutcome, String> {
+) -> Result<flasher_ops::flash::Written, String> {
     let restore = restore
         .as_ref()
         .map(crate::backup::RestoreChoice::file)
@@ -169,6 +181,7 @@ pub async fn flash_image(
         restore,
         cloud_enroll,
         aircastd: None,
+        extensions: Vec::new(),
         init_format,
     };
     let facts = telemetry::describe_config(&config);
@@ -198,6 +211,10 @@ pub async fn flash_image(
 
     let result = flasher_ops::flash::flash_image(
         &config,
+        &flasher_ops::extensions::Picks {
+            ids: extensions,
+            settings: extension_settings,
+        },
         &image_path,
         &target_disk,
         state.start(),
@@ -290,26 +307,42 @@ pub async fn list_wifi_networks() -> Result<flasher_ops::wifi::WifiNetworks, Str
 }
 
 #[tauri::command]
-pub fn allow_wifi_names(app_handle: AppHandle) {
+pub fn wifi_names_refused() -> bool {
     #[cfg(target_os = "macos")]
-    let _ = app_handle.run_on_main_thread(ask_for_location);
+    return location_refused();
     #[cfg(not(target_os = "macos"))]
-    let _ = app_handle;
+    false
 }
 
 #[cfg(target_os = "macos")]
-fn ask_for_location() {
+fn location_refused() -> bool {
     use objc2_core_location::{CLAuthorizationStatus, CLLocationManager};
     let manager = unsafe { CLLocationManager::new() };
-    if unsafe { manager.authorizationStatus() } == CLAuthorizationStatus::NotDetermined {
+    let status = unsafe { manager.authorizationStatus() };
+    if status == CLAuthorizationStatus::NotDetermined {
         unsafe { manager.requestWhenInUseAuthorization() };
         std::mem::forget(manager);
     }
+    status == CLAuthorizationStatus::Denied || status == CLAuthorizationStatus::Restricted
+}
+
+#[tauri::command]
+pub fn open_location_settings() -> Result<(), String> {
+    std::process::Command::new("open")
+        .arg("x-apple.systempreferences:com.apple.preference.security?Privacy_LocationServices")
+        .spawn()
+        .map(|_| ())
+        .map_err(|e| format!("could not open System Settings: {e}"))
 }
 
 #[tauri::command]
 pub async fn test_wifi(ssid: String, password: String) -> Result<String, String> {
     flasher_ops::wifi::test_wifi(&ssid, &password).await
+}
+
+#[tauri::command]
+pub async fn saved_wifi_password(ssid: String) -> Result<String, String> {
+    flasher_ops::wifi::saved_wifi_password(&ssid).await
 }
 
 #[tauri::command]

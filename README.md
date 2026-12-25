@@ -41,8 +41,8 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   decompressed image streamed to its stdin (live progress + cancel). On Linux,
   `pkexec dd`. **No separate helper binary** to sign or bundle.
 - **Steps** — Operating system → **Network** (WiFi, hostname: whether it comes
-  online and what it's called) → **Access** (remote access, device access: both
-  optional, how you get in) → Storage → Write. Split because one screen was
+  online and what it's called) → **Access** (device access, encryption: both
+  optional, how you get in) → **Extensions** (from v1.1.0) → Storage → Write. Split because one screen was
   answering four questions with two of them optional, so the optional half
   inflated the mandatory half.
 - **The default hostname is the next free number** — `aircast-01`, then
@@ -60,6 +60,12 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   so `identify_public_key` prints the comment, the algorithm, and the SHA256
   fingerprint `ssh-keygen -lf` prints. A wrong key here costs a re-flash; the
   fingerprint is the only way to check it is the key you hold.
+- **This Mac's WiFi password** — the Network step can fill in the password this
+  Mac already has for the network. macOS asks before it shares it. An empty
+  password shows a warning, because the drone can then join only an open network.
+  With no network picked, the step offers the one this computer is on. macOS shows
+  its name only to apps allowed to use Location, so after a refusal the step says
+  so and opens that page of System Settings.
 - **Provisioning** — after writing, the boot partition is mounted and the WiFi
   PSK + hostname are written as cloud-init (`user-data` + `network-config`) or
   legacy `firstrun.sh`, then the card is ejected. The plaintext WiFi passphrase
@@ -73,6 +79,24 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   The image installs it on first boot only if it's newer than its own. Offline,
   an older image, or no room on the boot partition: the card keeps the image's
   aircastd and the summary and the CLI say so — the flash never fails over it.
+- **Extensions on the card** — 4G modem and Starlink are added by default until
+  someone removes them. The Extensions step lists the `aircast-*` packages
+  with an `Aircast-Manifest` in the same apt channel. Each pick is written to
+  `aircast-extensions/<package>.deb` on the boot partition, with the packages it
+  depends on that the channel also carries as `<package>_<dependency>.deb`, and a
+  `.sha256` next to every file. aircastd installs them on first boot without
+  internet. Extensions start with Aircast OS v1.1.0: for an older image the step
+  isn't shown, and the card gets the newest aircastd before 1.1.0. The list is also
+  empty until the channel's aircastd carries `Provides: aircast-card-extensions`. A
+  pick that can't be downloaded or doesn't
+  fit is named on the result screen; the flash never fails over it.
+  A manifest can list settings under `setup`; the step shows them under the pick
+  and anything changed goes to `aircast-extensions/<package>.json`, which aircastd
+  hands to the extension after installing it and then deletes from the card.
+  Tailscale is one of these extensions, so its key, control server and tailnet
+  name check show up under it once it is added, and nowhere else. No-trace mode
+  doesn't write a card without it. Before v1.1.0 Tailscale is built into the
+  image, so those settings are on the Network and Access steps instead.
 - **Remote access (optional)** — paste a pre-auth key and it is provisioned into
   aircastd's store, so the device joins your tailnet on first boot with no
   sign-in. Getting that key needs a Tailscale account, so the step checks this
@@ -88,9 +112,10 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   as the drone. The probe connects over IPv4 and reports the address that
   answered, and the screen shows and opens that IP, not the `.local` name.
 - **Remote access after boot** — leave the key blank and the device can sign
-  itself in instead. Once found on the LAN, `tailscale_login` POSTs to
-  aircastd's `/api/v1/tailscale/connection`, which starts the headless tsnet login
-  and hands back a `login.tailscale.com` URL; the flasher opens it in the system
+  itself in instead. Once found on the LAN, `tailscale_login` asks the drone's
+  `/api/v1/setup` which extension gives it remote access and POSTs to that
+  extension's `/remote/connection` (aircastd before 1.1.0:
+  `/api/v1/tailscale/connection`), which hands back a sign-in URL; the flasher opens it in the system
   browser and then polls `tailscale_status` until the device reports the join.
   Offered only over the LAN — on the device's own hotspot neither side has
   internet, so the screen says to put the device on WiFi first.
@@ -120,14 +145,14 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   webview.
 - **Backups** — each row in **Devices** has **Back up settings**, which GETs
   aircastd's `/api/v1/backup` over the same tailnet address the row opens, so a
-  fight-mode drone (tailnet only) backs up too. A 404 means the drone's aircastd
+  no-trace drone (tailnet only) backs up too. A 404 means the drone's aircastd
   predates backups: update it first. The bundle is kept as sent, owner-only
   (0600), in `<data dir>/one.aircast.flasher/backups/<host>-<created>.json` —
   it carries WiFi passwords, cloud tokens and the tailnet node key, so it never
   goes into `settings.json`, the event log or telemetry. Its `files` are opaque
   to the Flasher; it reads `format` (anything but `1` is refused) and the
   optional `card` — what the backup records about the card itself, which
-  `files` can't restore because the Flasher writes it: fight mode, SSH password
+  `files` can't restore because the Flasher writes it: no-trace mode, SSH password
   login, the encryption key servers and threshold, the control server, and
   whether the bundle holds the tailnet node key. Key servers under the Aircast
   Cloud Tang endpoint (`<api>/v1/tang/`) are reported as Cloud unlock, the rest
@@ -155,8 +180,8 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   instead and the switch says so. The answer is `backgroundBackups` in
   `settings.json`; a second launch on Windows or Linux starts a second copy
   rather than showing the first.
-- **Restore** — **Restore settings from a backup** sits at the top of the
-  Network step, since it decides the hostname. Switching it on lists the
+- **Restore** — **Restore settings from a backup** sits under
+  **Advanced** on the Network step, since most cards need no restore. Switching it on lists the
   drones that have backups — one row each, with the age of its newest — and
   picks none: with daily backups the newest backup of *any* drone is close to
   random, and restoring another drone's backup as the same drone puts two
@@ -167,13 +192,13 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   hostname is prefilled from the backup) or **New drone** (the setup is
   copied, the identity is not); when the backup's drone is online on the
   tailnet right now, Same drone warns that it is only for replacing its card.
-  A backup's `card` presets the Access step — fight mode, password login,
+  A backup's `card` presets the Access step — no-trace mode, password login,
   disk encryption with its key servers (encryption on and the servers left to
   you when the backup couldn't read them), the control server — and those
   rows say *from backup* in Access and in the Storage summary until changed.
   For the same drone with its tailnet node in the backup, remote access is
   *restored*: it rejoins the tailnet as the same node, so no key is asked for
-  or written, and fight mode doesn't need one. The card gets
+  or written, and no-trace mode doesn't need one. The card gets
   `aircast-restore.json` on the boot partition — the bundle plus
   `"sameDrone": true|false` — through the same customize path as every other
   boot marker, so the elevated helper and USB writes carry it too. aircastd
@@ -201,7 +226,7 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   the app, CLI and MCP): a Tailscale API access token (`tskey-api-…`), or a
   Headscale API key (`hskey-api-…`) plus the Headscale user the drone joins as. A pasted
   pre-auth key goes onto the card as is; a spent or expired one leaves a
-  fight-mode drone unreachable, since the tailnet is its only way in.
+  no-trace drone unreachable, since the tailnet is its only way in.
 
   Remote access is on **iff a pre-auth key is present**: a control server alone
   writes nothing, which is why prefilling it raises no error. The only guard
@@ -256,12 +281,13 @@ Or build it from this repo: `just cli` → `target/release/aircast-flasher-cli`.
 | `releases [--channel C]` | Aircast OS releases (stable, staging, development) |
 | `cards` | Removable SD cards this computer can write |
 | `download [--release V] [--channel C]` | Fetch an image into the shared cache, print its path |
+| `extensions` | List the extensions a card can carry |
 | `flash --disk D [options]` | Erase a card, write Aircast OS and configure it |
 | `devices` | Aircast devices answering on this computer's tailnet |
 | `find <hostname>` | Locate a freshly flashed device by `<hostname>.local` or its hotspot and print the IP it answered on |
 | `device status <target>` | Whether a device is on a tailnet, and its name |
 | `device login <target> [--control-server URL]` | Start Tailscale sign-in on a device, print the approval URL |
-| `device backup <target>` | Save a device's settings on this computer (works over the tailnet, fight mode too) |
+| `device backup <target>` | Save a device's settings on this computer (works over the tailnet, no-trace mode too) |
 | `backups list` / `backups delete <id>` | Saved backups, newest first, with their age and whether they record the card's settings / remove one |
 | `cloud login` / `logout` / `whoami` | Aircast Cloud session (browser sign-in, kept on this computer) |
 | `cloud cards` | Cards that unlock through Aircast Cloud |
@@ -285,12 +311,14 @@ Every command takes `--json`.
 | `--tang URL` (repeatable), `--threshold N` | Disk encryption with Tang key servers (either turns encryption on) |
 | `--cloud-unlock` | Also unlock through Aircast Cloud (needs `cloud login`) |
 | `--recovery-file PATH` | Where the recovery key is saved; must not exist yet |
-| `--fight` | Fight mode: no logs on the drone, tailnet-only |
-| `--restore ID` + `--same-drone` or `--new-drone` | Put a saved backup on the card. Same drone: it comes back as the same aircraft, hostname defaults to the backup's. New drone: copy the setup, new identity. The backup's fight mode, password login, encryption servers and control server apply unless given here, and each one taken is printed as `From the backup: …` |
+| `--fight` | No-trace mode: no logs on the drone, tailnet-only |
+| `--extension ID` | An extension the drone installs on first boot, from `extensions`. Repeat for more |
+| `--set ID.FIELD=VALUE` | A setting for a picked extension, like `aircast-modem.apn=internet`. Repeat for more |
+| `--restore ID` + `--same-drone` or `--new-drone` | Put a saved backup on the card. Same drone: it comes back as the same aircraft, hostname defaults to the backup's. New drone: copy the setup, new identity. The backup's no-trace mode, password login, encryption servers and control server apply unless given here, and each one taken is printed as `From the backup: …` |
 | `--yes` | Erase without the prompt |
 
-Fight mode and disk encryption need Aircast OS v0.3.6 or newer; with an older
-release `flash` refuses rather than write flags the image would ignore. Fight
+No-trace mode and disk encryption need Aircast OS v0.3.6 or newer; with an older
+release `flash` refuses rather than write flags the image would ignore. No-trace
 mode also needs an SSH key, a device password of 12+ characters, or `--no-ssh`
 — it never leaves the image's default login on.
 
@@ -321,7 +349,7 @@ claude mcp add aircast-flasher -- /usr/local/bin/aircast-flasher-cli mcp
 
 | Tool | Does |
 |---|---|
-| `list_releases`, `list_cards` | Same as `releases` / `cards` |
+| `list_releases`, `list_cards`, `list_extensions` | Same as `releases` / `cards` / `extensions` |
 | `download_image` | Fetch an image ahead of time (streams progress) |
 | `flash_card` | Same options as `flash`; must repeat the disk in `confirmErase`. Streams progress and stops when the call is cancelled |
 | `list_devices`, `find_device` | Same as `devices` / `find` |

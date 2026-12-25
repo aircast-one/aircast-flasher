@@ -35,7 +35,7 @@ pub(crate) fn validate_fight_access(config: &ProvisionConfig) -> Result<(), Stri
         .is_some_and(AccessConfig::holds_in_fight);
     if config.fight_mode && !holds {
         return Err(format!(
-            "Fight mode needs an SSH key, a password of at least {MIN_FIGHT_PASSWORD} characters, or SSH turned off — the image's default login must not stay on."
+            "No-trace mode needs an SSH key, a password of at least {MIN_FIGHT_PASSWORD} characters, or SSH turned off — the image's default login must not stay on."
         ));
     }
     Ok(())
@@ -167,6 +167,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         }
     }

@@ -159,15 +159,57 @@ fn login_error(e: &reqwest::Error) -> String {
             .to_string()
     }
 }
-pub async fn tailscale_login(url: String) -> Result<String, String> {
+
+#[derive(serde::Deserialize)]
+struct RemoteAccess {
+    state: String,
+    extension: String,
+    name: String,
+}
+
+impl RemoteAccess {
+    fn route(&self, url: &str, path: &str) -> Result<String, String> {
+        match self.extension.as_str() {
+            "" => Err(
+                "This drone has no remote access extension. Open the device page and install Tailscale under Extensions."
+                    .to_string(),
+            ),
+            id => Ok(format!("{url}/api/v1/extensions/{id}{path}")),
+        }
+    }
+}
+
+async fn remote_access(url: &str) -> Result<Option<RemoteAccess>, String> {
     #[derive(serde::Deserialize)]
-    struct ConnectResponse {
-        #[serde(rename = "authURL")]
-        auth_url: Option<String>,
+    struct Setup {
+        remote: Option<RemoteAccess>,
     }
 
     let response = probe_client()
-        .post(format!("{url}/api/v1/tailscale/connection"))
+        .get(format!("{url}/api/v1/setup"))
+        .send()
+        .await
+        .map_err(|e| login_error(&e))?;
+    Ok(response
+        .json::<Setup>()
+        .await
+        .ok()
+        .and_then(|setup| setup.remote))
+}
+
+pub async fn tailscale_login(url: String) -> Result<String, String> {
+    #[derive(serde::Deserialize)]
+    struct ConnectResponse {
+        #[serde(rename = "signInURL", alias = "authURL")]
+        sign_in_url: Option<String>,
+    }
+
+    let route = match remote_access(&url).await? {
+        Some(remote) => remote.route(&url, "/remote/connection")?,
+        None => format!("{url}/api/v1/tailscale/connection"),
+    };
+    let response = probe_client()
+        .post(route)
         .timeout(LOGIN_TIMEOUT)
         .send()
         .await
@@ -178,7 +220,7 @@ pub async fn tailscale_login(url: String) -> Result<String, String> {
     response
         .json::<ConnectResponse>()
         .await
-        .map(|r| r.auth_url.unwrap_or_default())
+        .map(|r| r.sign_in_url.unwrap_or_default())
         .map_err(|e| login_error(&e))
 }
 
@@ -198,6 +240,13 @@ pub async fn tailscale_status(url: String) -> Result<TailscaleState, String> {
         tailnet: String,
         #[serde(default)]
         dns_name: String,
+    }
+
+    if let Some(remote) = remote_access(&url).await? {
+        return Ok(TailscaleState {
+            connected: remote.state == "connected",
+            name: remote.name,
+        });
     }
 
     let status = probe_client()
@@ -222,8 +271,12 @@ pub async fn tailscale_status(url: String) -> Result<TailscaleState, String> {
     })
 }
 pub async fn set_device_control_server(url: String, control_server: String) -> Result<(), String> {
+    let route = match remote_access(&url).await? {
+        Some(remote) => remote.route(&url, "/settings")?,
+        None => format!("{url}/api/v1/settings/tailscale"),
+    };
     probe_client()
-        .put(format!("{url}/api/v1/settings/tailscale"))
+        .put(route)
         .json(&serde_json::json!({ "controlServer": control_server, "authKey": "" }))
         .timeout(LOGIN_TIMEOUT)
         .send()
@@ -567,6 +620,85 @@ mod tests {
         let url =
             serve("HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok").await;
         assert_eq!(probe_device(url).await.as_deref(), Some("127.0.0.1"));
+    }
+
+    async fn drone(routes: &'static [(&'static str, &'static str)]) -> String {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}", listener.local_addr().unwrap());
+        tokio::spawn(async move {
+            while let Ok((mut sock, _)) = listener.accept().await {
+                let mut buf = [0u8; 2048];
+                let len = sock.read(&mut buf).await.unwrap_or_default();
+                let asked = String::from_utf8_lossy(&buf[..len]).to_string();
+                let (status, body) = routes
+                    .iter()
+                    .find(|(route, _)| asked.starts_with(&format!("{route} ")))
+                    .map_or(("404 Not Found", ""), |(_, body)| ("200 OK", *body));
+                let answer = format!(
+                    "HTTP/1.1 {status}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = sock.write_all(answer.as_bytes()).await;
+            }
+        });
+        url
+    }
+
+    #[tokio::test]
+    async fn remote_access_goes_to_the_extension_the_drone_names() {
+        let url = drone(&[
+            ("GET /api/v1/setup", r#"{"remote":{"state":"connected","extension":"my-tunnel","signInURL":"","name":"falcon.example","error":""}}"#),
+            ("POST /api/v1/extensions/my-tunnel/remote/connection", r#"{"connected":false,"signInURL":"https://login.example/a/1"}"#),
+            ("PUT /api/v1/extensions/my-tunnel/settings", r#"{"status":"saved"}"#),
+        ])
+        .await;
+        assert_eq!(
+            tailscale_login(url.clone()).await.as_deref(),
+            Ok("https://login.example/a/1")
+        );
+        let state = tailscale_status(url.clone()).await.unwrap();
+        assert!(state.connected);
+        assert_eq!(state.name, "falcon.example");
+        assert_eq!(
+            set_device_control_server(url, "https://hs.example".to_string()).await,
+            Ok(())
+        );
+    }
+
+    #[tokio::test]
+    async fn a_drone_without_the_extension_says_what_to_install() {
+        let url = drone(&[(
+            "GET /api/v1/setup",
+            r#"{"remote":{"state":"missing","extension":"","signInURL":"","name":"","error":""}}"#,
+        )])
+        .await;
+        let error = tailscale_login(url.clone()).await.unwrap_err();
+        assert!(
+            error.contains("install Tailscale under Extensions"),
+            "{error}"
+        );
+        assert!(!tailscale_status(url).await.unwrap().connected);
+    }
+
+    #[tokio::test]
+    async fn a_drone_from_before_extensions_is_asked_the_way_it_knows() {
+        let url = drone(&[
+            ("GET /api/v1/setup", r#"{"tailscale":{"loggedIn":true}}"#),
+            (
+                "POST /api/v1/tailscale/connection",
+                r#"{"authURL":"https://login.tailscale.com/a/1"}"#,
+            ),
+            (
+                "GET /api/v1/tailscale",
+                r#"{"loggedIn":true,"dnsName":"falcon.ts.net."}"#,
+            ),
+        ])
+        .await;
+        assert_eq!(
+            tailscale_login(url.clone()).await.as_deref(),
+            Ok("https://login.tailscale.com/a/1")
+        );
+        assert_eq!(tailscale_status(url).await.unwrap().name, "falcon.ts.net");
     }
 
     fn reply(name: &str, ip: Ipv4Addr) -> Vec<u8> {

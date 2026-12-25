@@ -95,6 +95,51 @@ export function fightModeUnreachable(
   return fightMode && !joinsTailnet(authKey, controlServer);
 }
 
+export function remoteAccessProblems({
+  fighting,
+  selfHosted,
+  controlServer,
+  authKey,
+  headscaleUser,
+}: {
+  fighting: boolean;
+  selfHosted: boolean;
+  controlServer: string;
+  authKey: string;
+  headscaleUser: string;
+}): FieldProblem[] {
+  const mismatch = keyProviderMismatch(selfHosted, authKey);
+  const unreachable =
+    fightModeUnreachable(fighting, authKey, selfHosted ? controlServer : "") ||
+    (fighting && needsControlServer(selfHosted, controlServer, authKey));
+  return [
+    ...(unreachable
+      ? [
+          authKey.trim() === ""
+            ? {
+                message:
+                  "Add a pre-auth key — in no-trace mode the tailnet is the only way in",
+                field: "auth-key",
+              }
+            : {
+                message:
+                  "Enter your control server URL — in no-trace mode the tailnet is the only way in",
+                field: "control-server",
+              },
+        ]
+      : []),
+    ...(mismatch === null ? [] : [{ message: mismatch, field: "auth-key" }]),
+    ...(needsHeadscaleUser(selfHosted, authKey, headscaleUser)
+      ? [
+          {
+            message: "Pick the Headscale user the drone joins as",
+            field: "headscale-user",
+          },
+        ]
+      : []),
+  ];
+}
+
 export function needsSsid(noWifi: boolean, ssid: string): boolean {
   return !noWifi && ssid.trim() === "";
 }
@@ -107,6 +152,12 @@ export function isInvalidSshKey(value: string): boolean {
 }
 
 const RAW_PSK = /^[0-9a-f]{64}$/i;
+
+export const joinsOpenNetwork = (p: {
+  noWifi: boolean;
+  ssid: string;
+  password: string;
+}): boolean => !p.noWifi && p.ssid.trim() !== "" && p.password === "";
 
 export function isInvalidWifiPassword(value: string): boolean {
   return (

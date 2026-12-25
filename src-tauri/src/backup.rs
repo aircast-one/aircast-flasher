@@ -19,11 +19,16 @@ fn dir() -> Result<PathBuf, String> {
 pub struct RestoreChoice {
     backup: String,
     same_drone: bool,
+    name_only: bool,
 }
 
 impl RestoreChoice {
     pub fn file(&self) -> Result<String, String> {
-        backup::restore_file(&dir()?, &self.backup, self.same_drone)
+        let dir = dir()?;
+        match self.name_only {
+            true => backup::name_file(&dir, &self.backup),
+            false => backup::restore_file(&dir, &self.backup, self.same_drone),
+        }
     }
 }
 

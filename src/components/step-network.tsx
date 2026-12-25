@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useState } from "react";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import {
   Cable,
   CircleCheck,
   Eye,
   EyeOff,
+  KeyRound,
   RefreshCw,
   TriangleAlert,
   Wifi,
@@ -26,20 +27,27 @@ import { StepShell, focusField } from "@/components/step-shell";
 import {
   isInvalidWifiPassword,
   isValidHostname,
+  joinsOpenNetwork,
   listsNetwork,
   needsSsid,
   networkProblems,
 } from "@/components/step-network.validation";
 import { GENERATED_HOSTNAME } from "@/components/default-hostname";
-import { nextFreeHostname } from "@/components/next-hostname";
-import { useLocalTailscale } from "@/lib/use-local-tailscale";
+import { TailnetName, useTailnetName } from "@/components/tailnet-name";
 import { errorMessage } from "@/lib/format";
-import { allowWifiNames, testWifi } from "@/api";
+import {
+  openLocationSettings,
+  savedWifiPassword,
+  testWifi,
+  wifiNamesRefused,
+} from "@/api";
 import { useBackups } from "@/lib/use-backups";
 import { RestoreSection } from "@/components/restore-section";
 import { restoreProblems } from "@/components/restore-card";
 import type { RestoreDraft } from "@/components/wizard-types";
 import type { Board } from "@/types";
+
+const ON_MAC = navigator.userAgent.includes("Macintosh");
 
 function AdapterNote({ name }: { name: string }) {
   return (
@@ -58,6 +66,7 @@ export function StepNetwork({
   ssid,
   onSsid,
   knownNetworks,
+  currentNetwork,
   scanning,
   onRescan,
   password,
@@ -66,6 +75,7 @@ export function StepNetwork({
   onToggleShowPassword,
   hostname,
   onHostname,
+  checksTailnet,
   noWifi,
   onNoWifi,
   restore,
@@ -77,6 +87,7 @@ export function StepNetwork({
   ssid: string;
   onSsid: (v: string) => void;
   knownNetworks: string[];
+  currentNetwork: string | null;
   scanning: boolean;
   onRescan: () => void;
   password: string;
@@ -85,6 +96,7 @@ export function StepNetwork({
   onToggleShowPassword: () => void;
   hostname: string;
   onHostname: (v: string) => void;
+  checksTailnet: boolean;
   noWifi: boolean;
   onNoWifi: (v: boolean) => void;
   restore: RestoreDraft | null;
@@ -92,13 +104,25 @@ export function StepNetwork({
   onBack: () => void;
   onNext: () => void;
 }) {
-  const local = useLocalTailscale();
   const backups = useBackups();
   const [ssidTouched, setSsidTouched] = useState(false);
-  useEffect(() => void allowWifiNames().catch(() => undefined), []);
+  const namesRefused = useQuery({
+    queryKey: ["wifi-names-refused"],
+    queryFn: wifiNamesRefused,
+    refetchOnMount: "always",
+    refetchOnWindowFocus: "always",
+    retry: false,
+  });
   const wifiTest = useMutation({
     mutationFn: (net: { ssid: string; password: string }) =>
       testWifi(net.ssid, net.password),
+  });
+
+  const savedPassword = useMutation({
+    mutationFn: savedWifiPassword,
+    onSuccess: (found, askedFor) => {
+      if (askedFor === ssid.trim() && password === "") onPassword(found);
+    },
   });
 
   const trimmedHostname = hostname.trim();
@@ -107,19 +131,13 @@ export function StepNetwork({
   const hostnameGenerated = GENERATED_HOSTNAME.test(trimmedHostname);
   const ssidMissing = needsSsid(noWifi, ssid);
 
-  const takenNames = (local?.peers ?? [])
-    .filter((peer) => peer.sameTailnet)
-    .map((peer) => peer.hostName.toLowerCase());
-  const sameDroneName = restore?.sameDrone
-    ? backups.find((b) => b.id === restore.backup)?.hostname.toLowerCase()
-    : undefined;
-  const nameTaken =
-    takenNames.includes(trimmedHostname.toLowerCase()) &&
-    trimmedHostname.toLowerCase() !== sameDroneName;
-  const suggestion = nextFreeHostname(trimmedHostname, takenNames);
+  const { replaces, taken } = useTailnetName(hostname, restore);
+  const asksAboutName = checksTailnet && (taken || restore?.nameOnly === true);
 
   const wifiPasswordInvalid = !noWifi && isInvalidWifiPassword(password);
+  const passwordEmpty = joinsOpenNetwork({ noWifi, ssid, password });
   const trimmedSsid = ssid.trim();
+  const askedForThis = savedPassword.variables === trimmedSsid;
   const testedThis =
     wifiTest.variables?.ssid === trimmedSsid &&
     wifiTest.variables?.password === password;
@@ -151,12 +169,6 @@ export function StepNetwork({
       }}
     >
       <div className="flex max-w-xl flex-col gap-5">
-        <RestoreSection
-          backups={backups}
-          restore={restore}
-          onRestore={onRestore}
-        />
-
         {noWifi ? (
           <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
             <p className="text-sm font-medium">
@@ -241,6 +253,37 @@ export function StepNetwork({
                   comes online.
                 </p>
               ) : null}
+              {ssidMissing && currentNetwork !== null ? (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  size="sm"
+                  className="self-start"
+                  onClick={() => {
+                    onSsid(currentNetwork);
+                    if (ON_MAC && password === "")
+                      savedPassword.mutate(currentNetwork);
+                  }}
+                >
+                  <Wifi className="size-4" />
+                  Use {currentNetwork}, this computer&apos;s network
+                </Button>
+              ) : ssidMissing && namesRefused.data ? (
+                <div className="flex flex-col items-start gap-2">
+                  <p id="wifi-names-refused" className="text-sm">
+                    macOS hides WiFi names from Aircast Flasher. Allow it under
+                    Location Services to use this Mac&apos;s network.
+                  </p>
+                  <Button
+                    type="button"
+                    variant="secondary"
+                    size="sm"
+                    onClick={() => void openLocationSettings()}
+                  >
+                    Open Location Services
+                  </Button>
+                </div>
+              ) : null}
             </div>
 
             <div className="flex flex-col gap-2">
@@ -254,7 +297,11 @@ export function StepNetwork({
                   className="flex-1"
                   aria-invalid={wifiPasswordInvalid}
                   aria-describedby={
-                    wifiPasswordInvalid ? "password-help" : undefined
+                    wifiPasswordInvalid
+                      ? "password-help"
+                      : passwordEmpty
+                        ? "password-empty"
+                        : undefined
                   }
                 />
                 <Button
@@ -273,13 +320,53 @@ export function StepNetwork({
                   with this one.
                 </p>
               ) : null}
+              {passwordEmpty ? (
+                <>
+                  <p
+                    id="password-empty"
+                    className="flex items-start gap-1.5 text-sm text-amber-600 dark:text-amber-400"
+                  >
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    Without a password, the drone can join {trimmedSsid} only
+                    if it is an open network.
+                  </p>
+                  {ON_MAC ? (
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      className="self-start"
+                      disabled={savedPassword.isPending}
+                      onClick={() => savedPassword.mutate(trimmedSsid)}
+                    >
+                      <KeyRound className="size-4" />
+                      {savedPassword.isPending
+                        ? "Waiting for macOS…"
+                        : "Use this Mac's saved password"}
+                    </Button>
+                  ) : null}
+                  {savedPassword.isError && askedForThis ? (
+                    <p
+                      id="saved-password-error"
+                      role="alert"
+                      className="flex items-start gap-1.5 text-sm text-destructive"
+                    >
+                      <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                      {errorMessage(
+                        savedPassword.error,
+                        "The Keychain could not be read.",
+                      )}
+                    </p>
+                  ) : null}
+                </>
+              ) : null}
             </div>
           </>
         )}
 
         <AdvancedSection
           id="network-advanced"
-          forceOpen={hostnameProblem || nameTaken}
+          forceOpen={hostnameProblem || asksAboutName || restore !== null}
           summary={
             <span className="font-normal">
               · Drone name: {trimmedHostname || "none"}
@@ -303,43 +390,43 @@ export function StepNetwork({
               aria-invalid={!hostnameValid}
               aria-describedby="hostname-help"
             />
-            <p id="hostname-help" className="text-sm text-muted-foreground">
-              {hostnameEmpty ? (
-                <span className="text-destructive">
-                  Enter a drone name to continue.
-                </span>
-              ) : !hostnameValid ? (
-                <span className="text-destructive">
-                  Use lowercase letters, numbers, and hyphens only (e.g.
-                  falcon-01).
-                </span>
-              ) : nameTaken ? (
-                <span className="text-amber-600 dark:text-amber-400">
-                  <span className="font-medium">{trimmedHostname}</span> is
-                  already on your tailnet — Tailscale will name this one{" "}
-                  <span className="font-medium">{trimmedHostname}-1</span>, so
-                  the address above won't be the one it answers on.
-                </span>
-              ) : (
-                <>
-                  Reachable at{" "}
-                  <span className="font-medium text-foreground">
-                    {trimmedHostname}.local
+            {asksAboutName ? (
+              <TailnetName
+                id="hostname-help"
+                hostname={hostname}
+                onHostname={onHostname}
+                restore={restore}
+                onRestore={onRestore}
+              />
+            ) : (
+              <p id="hostname-help" className="text-sm text-muted-foreground">
+                {hostnameEmpty ? (
+                  <span className="text-destructive">
+                    Enter a drone name to continue.
                   </span>
-                </>
-              )}
-            </p>
-            {nameTaken ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                className="self-start"
-                onClick={() => onHostname(suggestion)}
-              >
-                Use {suggestion}
-              </Button>
-            ) : null}
+                ) : !hostnameValid ? (
+                  <span className="text-destructive">
+                    Use lowercase letters, numbers, and hyphens only (e.g.
+                    falcon-01).
+                  </span>
+                ) : replaces && !restore?.nameOnly ? (
+                  <>
+                    This card replaces{" "}
+                    <span className="font-medium text-foreground">
+                      {trimmedHostname}
+                    </span>
+                    , with the settings from its backup.
+                  </>
+                ) : (
+                  <>
+                    Reachable at{" "}
+                    <span className="font-medium text-foreground">
+                      {trimmedHostname}.local
+                    </span>
+                  </>
+                )}
+              </p>
+            )}
           </div>
 
           {noWifi ? null : (
@@ -398,6 +485,12 @@ export function StepNetwork({
               </button>
             </>
           )}
+
+          <RestoreSection
+            backups={backups}
+            restore={restore?.nameOnly ? null : restore}
+            onRestore={onRestore}
+          />
         </AdvancedSection>
       </div>
     </StepShell>

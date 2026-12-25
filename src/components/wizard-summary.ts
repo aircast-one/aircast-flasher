@@ -1,6 +1,7 @@
 import type {
   AircastdOutcome,
   Backup,
+  ExtensionOffer,
   KeyWrite,
   SshMode,
   SshPublicKey,
@@ -8,6 +9,7 @@ import type {
 import { backupLabel } from "@/lib/format";
 import { STEP, type WizardStep } from "@/components/wizard-types";
 import type { BackupMarks } from "@/components/restore-card";
+import { REMOTE_ACCESS } from "@/components/extensions";
 import {
   isValidControlServer,
   joinsTailnet,
@@ -26,6 +28,10 @@ export interface SummaryItem {
 export interface SummaryInput {
   image: string;
   aircastd: AircastdOutcome | null;
+  extensions: {
+    offers: ExtensionOffer[] | undefined;
+    picked: string[];
+  } | null;
   hostname: string;
   ssid: string;
   noWifi: boolean;
@@ -43,6 +49,7 @@ export interface SummaryInput {
     picked: boolean;
     backup: Backup | null;
     sameDrone: boolean | null;
+    nameOnly: boolean;
   } | null;
   rejoins: string | null;
   marks: BackupMarks;
@@ -64,18 +71,38 @@ function aircastd(outcome: AircastdOutcome | null): SummaryItem {
   };
 }
 
+function extensions({ offers, picked }: NonNullable<SummaryInput["extensions"]>): SummaryItem {
+  const names = picked.map(
+    (id) => offers?.find((offer) => offer.id === id)?.name ?? id,
+  );
+  return {
+    label: "Extensions",
+    value: names.length === 0 ? "None" : names.join(", "),
+    step: STEP.extensions,
+  };
+}
+
 function remoteAccess(
   authKey: string,
   controlServer: string,
   keyWrittenTo: KeyWrite | null,
   rejoins: string | null,
   fromBackup: boolean,
+  asExtension: boolean,
 ): SummaryItem {
-  const row = { label: "Remote access", step: STEP.access, fromBackup };
+  const row = {
+    label: "Remote access",
+    step: asExtension ? STEP.extensions : STEP.access,
+    fromBackup,
+  };
   const server = controlServer.trim();
   if (rejoins !== null)
     return { ...row, value: `Rejoins your tailnet as ${rejoins} · no key needed` };
-  if (authKey.trim() === "") return { ...row, value: "Off" };
+  if (authKey.trim() === "")
+    return {
+      ...row,
+      value: asExtension ? "Sign in once the drone is on" : "Off",
+    };
   if (!isValidControlServer(server))
     return { ...row, value: "Off — control server isn't a URL", warn: true };
   const provider =
@@ -150,7 +177,7 @@ function encryption(
 
 function fight(input: SummaryInput): SummaryItem {
   const row = {
-    label: "Fight mode",
+    label: "No-trace mode",
     step: STEP.access,
     fromBackup: input.marks.fight,
   };
@@ -158,7 +185,7 @@ function fight(input: SummaryInput): SummaryItem {
   return input.rejoins !== null ||
     joinsTailnet(input.authKey, input.controlServer)
     ? { ...row, value: "On · no logs, tailnet only" }
-    : { ...row, value: "On · needs remote access", warn: true };
+    : { ...row, value: `On · needs ${input.extensions === null ? "remote access" : "Tailscale"}`, warn: true };
 }
 
 function restore(r: SummaryInput["restore"]): SummaryItem {
@@ -167,6 +194,8 @@ function restore(r: SummaryInput["restore"]): SummaryItem {
   if (!r.picked) return { ...row, value: "No drone picked yet", warn: true };
   if (r.backup === null)
     return { ...row, value: "Backup no longer on this computer", warn: true };
+  if (r.nameOnly)
+    return { ...row, value: `Only the name ${r.backup.hostname}, no settings` };
   if (r.sameDrone === null)
     return {
       ...row,
@@ -190,19 +219,26 @@ export function buildSummary(input: SummaryInput): SummaryItem[] {
   return [
     { label: "Image", value: input.image, step: STEP.os },
     aircastd(input.aircastd),
+    ...(input.extensions === null ? [] : [extensions(input.extensions)]),
     {
       label: "Drone name",
       value: hostname === "" ? "Image default" : `${hostname}.local`,
       step: STEP.network,
     },
     wifi(input.noWifi, input.ssid.trim(), input.wifilessBoard),
-    remoteAccess(
-      input.authKey,
-      input.controlServer,
-      input.keyWrittenTo,
-      input.rejoins,
-      input.marks.remote,
-    ),
+    ...(input.extensions === null ||
+    input.extensions.picked.includes(REMOTE_ACCESS)
+      ? [
+          remoteAccess(
+            input.authKey,
+            input.controlServer,
+            input.keyWrittenTo,
+            input.rejoins,
+            input.marks.remote,
+            input.extensions !== null,
+          ),
+        ]
+      : []),
     {
       label: "Device access",
       value: access,
