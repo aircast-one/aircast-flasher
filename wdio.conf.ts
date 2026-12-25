@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 
+import { FAKE_APT_URL, startFakeApt } from "./e2e/fake-apt";
 import { FAKE_CLOUD_URL } from "./e2e/fake-cloud";
 import { e2eConfigDir } from "./e2e/settings-file";
 
@@ -15,6 +16,8 @@ const BINARY =
 
 const CONFIG_DIR = e2eConfigDir();
 process.env.AIRCAST_API_URL ??= FAKE_CLOUD_URL;
+process.env.AIRCAST_APT_URL ??= FAKE_APT_URL;
+process.env.AIRCAST_DOWNLOADS_URL ??= FAKE_APT_URL;
 
 interface TauriCapability {
   browserName: "tauri";
@@ -47,6 +50,10 @@ export const config: WebdriverIO.Config = {
   logLevel: "error",
   specFileRetries: 1,
   waitforTimeout: 15_000,
+
+  onPrepare() {
+    startFakeApt().unref();
+  },
 
   onComplete() {
     fs.rmSync(CONFIG_DIR, { recursive: true, force: true });

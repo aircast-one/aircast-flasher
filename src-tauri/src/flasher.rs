@@ -138,6 +138,16 @@ pub async fn prepare_aircastd(image: String) -> AircastdOutcome {
 }
 
 #[tauri::command]
+pub async fn list_extensions(image: String) -> Result<flasher_ops::extensions::Listing, String> {
+    flasher_ops::extensions::list(&image).await
+}
+
+#[tauri::command]
+pub async fn search_extensions(query: String) -> Result<Vec<String>, String> {
+    flasher_ops::store::search(&query).await
+}
+
+#[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn flash_image(
     app_handle: AppHandle,
@@ -153,8 +163,10 @@ pub async fn flash_image(
     fight_mode: bool,
     restore: Option<crate::backup::RestoreChoice>,
     cloud_enroll: Option<flasher_ops::CloudEnrollment>,
+    extensions: Vec<String>,
+    extension_settings: flasher_ops::extensions::ExtensionSettings,
     init_format: flasher_ops::InitFormat,
-) -> Result<AircastdOutcome, String> {
+) -> Result<flasher_ops::flash::Written, String> {
     let restore = restore
         .as_ref()
         .map(crate::backup::RestoreChoice::file)
@@ -169,6 +181,7 @@ pub async fn flash_image(
         restore,
         cloud_enroll,
         aircastd: None,
+        extensions: Vec::new(),
         init_format,
     };
     let facts = telemetry::describe_config(&config);
@@ -198,6 +211,10 @@ pub async fn flash_image(
 
     let result = flasher_ops::flash::flash_image(
         &config,
+        &flasher_ops::extensions::Picks {
+            ids: extensions,
+            settings: extension_settings,
+        },
         &image_path,
         &target_disk,
         state.start(),

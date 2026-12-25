@@ -1,0 +1,107 @@
+import http from "node:http";
+
+export const FAKE_APT_PORT = 18432;
+export const FAKE_APT_URL = `http://127.0.0.1:${FAKE_APT_PORT}`;
+
+const deb = (fields: Record<string, string>) =>
+  Object.entries({
+    Architecture: "arm64",
+    Filename: `pool/${fields.Package}.deb`,
+    SHA256: "a".repeat(64),
+    ...fields,
+  })
+    .map(([name, value]) => `${name}: ${value}`)
+    .join("\n");
+
+const extension = (
+  id: string,
+  size: string,
+  depends: string,
+  manifest: {
+    name: string;
+    summary: string;
+    icon?: string;
+    setup?: object[];
+  },
+) =>
+  deb({
+    Package: id,
+    Version: "1.0.0",
+    Size: size,
+    Depends: depends,
+    "Aircast-Manifest": JSON.stringify(manifest),
+  });
+
+const INDEX = [
+  deb({
+    Package: "aircastd",
+    Version: "1.9.0",
+    Size: "12000000",
+    Provides: "aircast-card-extensions",
+  }),
+  extension("aircast-detect", "9400000", "aircastd, python3-opencv", {
+    name: "Object detection",
+    summary: "Finds people and vehicles in the video.",
+  }),
+  extension("aircast-flightlog", "3200000", "aircastd", {
+    name: "Flight log",
+    summary: "Records every flight on the drone.",
+    icon: "<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'><circle cx='12' cy='12' r='9'/></svg>",
+  }),
+  extension("aircast-groundstation", "21000000", "aircastd", {
+    name: "Ground station",
+    summary: "Fly from a browser, with nothing to install on your computer.",
+  }),
+  extension("aircast-modem", "4100000", "aircastd", {
+    name: "4G modem",
+    summary: "Signal, SIM and APN settings for a cellular modem.",
+    setup: [
+      { name: "apn", label: "APN", placeholder: "internet", required: true },
+      {
+        name: "metered",
+        label: "Data usage",
+        type: "select",
+        value: "auto",
+        options: [
+          { value: "auto", label: "Automatic" },
+          { value: "yes", label: "Metered" },
+        ],
+      },
+    ],
+  }),
+  extension("aircast-tailscale", "3300000", "aircastd, tailscale", {
+    name: "Tailscale",
+    summary: "Open this drone from anywhere, over your own private network.",
+  }),
+  deb({ Package: "tailscale", Version: "1.106.6", Size: "37900000" }),
+].join("\n\n");
+
+const REAL_DOWNLOADS = "https://downloads.aircast.one";
+
+async function releases(path: string): Promise<string> {
+  const catalog = await (await fetch(`${REAL_DOWNLOADS}${path}`)).json();
+  const [newest] = catalog.releases;
+  return JSON.stringify(
+    path.startsWith("/lite/")
+      ? {
+          ...catalog,
+          releases: [{ ...newest, version: "v1.1.0" }, ...catalog.releases],
+        }
+      : catalog,
+  );
+}
+
+export const startFakeApt = (): http.Server =>
+  http
+    .createServer((req, res) => {
+      if (req.url?.endsWith("/releases.json")) {
+        releases(req.url).then(
+          (body) => res.writeHead(200).end(body),
+          () => res.writeHead(502).end(),
+        );
+        return;
+      }
+      const known = req.url?.endsWith("/Packages") ?? false;
+      res.writeHead(known ? 200 : 404).end(known ? INDEX : "");
+    })
+    .listen(FAKE_APT_PORT, "127.0.0.1");

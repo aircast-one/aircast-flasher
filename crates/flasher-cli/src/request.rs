@@ -55,6 +55,16 @@ pub struct FlashRequest {
         description = "Put a saved backup (an id from list_backups) on the card; the drone restores it on first boot and restarts once. The fight mode, SSH password login, disk encryption and control server the backup records apply unless set here; for the same drone, a backup holding its tailnet node rejoins without a key."
     )]
     pub restore: Option<RestoreRequest>,
+    #[serde(default)]
+    #[schemars(
+        description = "Extensions to put on the card, by the id list_extensions reports (e.g. aircast-flightlog). The drone installs them on first boot, without internet unless needsInternet says otherwise."
+    )]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    #[schemars(
+        description = "First-boot settings of picked extensions, by extension id and then by the field name list_extensions reports under setup, e.g. {\"aircast-modem\": {\"apn\": \"internet\"}}. Fields left out keep their default."
+    )]
+    pub extension_settings: flasher_ops::extensions::ExtensionSettings,
     #[serde(skip)]
     #[schemars(skip)]
     pub rejoins_tailnet: bool,
@@ -149,6 +159,8 @@ pub struct FlashOutcome {
         description = "Which aircastd the card runs: the newest from the image's apt channel (stable, or testing for a beta image), installed on first boot if it's newer than the image's, or the version built into the image."
     )]
     pub aircastd: String,
+    #[schemars(description = "What happened to each extension that was asked for.")]
+    pub extensions: Vec<String>,
 }
 
 const HOSTNAME_RULE: &str = "Use only lowercase letters, numbers and hyphens in the hostname";
@@ -728,12 +740,27 @@ pub async fn run(
         restore,
         cloud_enroll: None,
         aircastd: None,
+        extensions: Vec::new(),
         init_format: InitFormat::CloudInit,
     };
 
+    let rejoining = (request.rejoins_tailnet
+        && flasher_ops::extensions::offers_remote_access(&prepared.image).await)
+        .then(|| flasher_ops::extensions::REMOTE_ACCESS.to_string());
+    let extensions: Vec<String> = request
+        .extensions
+        .iter()
+        .cloned()
+        .chain(rejoining)
+        .collect();
+
     let mut trace = FlashTrace::default();
-    let aircastd = flasher_ops::flash::flash_image(
+    let written = flasher_ops::flash::flash_image(
         &config,
+        &flasher_ops::extensions::Picks {
+            ids: extensions,
+            settings: request.extension_settings.clone(),
+        },
         &prepared.image,
         &prepared.card.path,
         cancel,
@@ -750,7 +777,15 @@ pub async fn run(
         ssh: ssh_summary,
         recovery_file: request.encryption.as_ref().map(|e| e.recovery_file.clone()),
         from_backup: Vec::new(),
-        aircastd: aircastd.to_string(),
+        aircastd: written.aircastd.to_string(),
+        extensions: written
+            .extensions
+            .iter()
+            .map(|extension| match &extension.skipped {
+                None => format!("{}, installed on first boot", extension.name),
+                Some(why) => format!("{} was not added: {why}", extension.name),
+            })
+            .collect(),
     })
 }
 

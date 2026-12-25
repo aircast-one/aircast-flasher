@@ -4,6 +4,7 @@ pub mod backup;
 pub mod cloud;
 pub mod devices;
 pub mod download;
+pub mod extensions;
 pub mod flash;
 pub mod helper;
 #[cfg(target_os = "macos")]
@@ -11,6 +12,7 @@ mod macos_auth;
 pub mod paths;
 pub mod releases;
 pub mod sshkeys;
+pub mod store;
 pub mod tailnet;
 pub mod tang;
 pub mod update;
@@ -24,8 +26,9 @@ pub use types::*;
 pub use validation::*;
 
 pub use flasher_core::{
-    AccessConfig, AircastdOutcome, CloudEnrollment, EncryptionConfig, InitFormat, ProvisionConfig,
-    SshMode, TailscaleConfig, TangServer, WifiConfig, MIN_FIGHT_PASSWORD,
+    AccessConfig, AircastdOutcome, CardOutcome, CloudEnrollment, EncryptionConfig, ExtensionOffer,
+    ExtensionOutcome, InitFormat, ProvisionConfig, SshMode, TailscaleConfig, TangServer,
+    WifiConfig, MIN_FIGHT_PASSWORD,
 };
 
 use serde::{Deserialize, Serialize};

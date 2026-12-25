@@ -11,6 +11,9 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import type {
   AccessConfig,
   AircastdOutcome,
+  ExtensionListing,
+  ExtensionSettings,
+  Written,
   Backup,
   CloudCard,
   CloudDevice,
@@ -92,6 +95,14 @@ export function prepareAircastd(image: string): Promise<AircastdOutcome> {
   return invoke<AircastdOutcome>("prepare_aircastd", { image });
 }
 
+export function listExtensions(image: string): Promise<ExtensionListing> {
+  return invoke<ExtensionListing>("list_extensions", { image });
+}
+
+export function searchExtensions(query: string): Promise<string[]> {
+  return invoke<string[]>("search_extensions", { query });
+}
+
 export function flashImage(args: {
   jobId: string;
   imagePath: string;
@@ -103,10 +114,12 @@ export function flashImage(args: {
   encryption: EncryptionConfig | null;
   fightMode: boolean;
   restore: RestoreChoice | null;
+  extensions: string[];
+  extensionSettings: ExtensionSettings;
   cloudEnroll: CloudEnrollment | null;
   initFormat: InitFormat;
-}): Promise<AircastdOutcome> {
-  return invoke<AircastdOutcome>("flash_image", {
+}): Promise<Written> {
+  return invoke<Written>("flash_image", {
     jobId: args.jobId,
     imagePath: args.imagePath,
     targetDisk: args.targetDisk,
@@ -117,6 +130,8 @@ export function flashImage(args: {
     encryption: args.encryption,
     fightMode: args.fightMode,
     restore: args.restore,
+    extensions: args.extensions,
+    extensionSettings: args.extensionSettings,
     cloudEnroll: args.cloudEnroll,
     initFormat: args.initFormat,
   });

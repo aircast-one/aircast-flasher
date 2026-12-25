@@ -1,6 +1,7 @@
 import type {
   AircastdOutcome,
   Backup,
+  ExtensionOffer,
   KeyWrite,
   SshMode,
   SshPublicKey,
@@ -26,6 +27,10 @@ export interface SummaryItem {
 export interface SummaryInput {
   image: string;
   aircastd: AircastdOutcome | null;
+  extensions: {
+    offers: ExtensionOffer[] | undefined;
+    picked: string[];
+  } | null;
   hostname: string;
   ssid: string;
   noWifi: boolean;
@@ -61,6 +66,17 @@ function aircastd(outcome: AircastdOutcome | null): SummaryItem {
   return {
     ...row,
     value: `${outcome.added} · installs on first boot if newer`,
+  };
+}
+
+function extensions({ offers, picked }: NonNullable<SummaryInput["extensions"]>): SummaryItem {
+  const names = picked.map(
+    (id) => offers?.find((offer) => offer.id === id)?.name ?? id,
+  );
+  return {
+    label: "Extensions",
+    value: names.length === 0 ? "None" : names.join(", "),
+    step: STEP.extensions,
   };
 }
 
@@ -190,6 +206,7 @@ export function buildSummary(input: SummaryInput): SummaryItem[] {
   return [
     { label: "Image", value: input.image, step: STEP.os },
     aircastd(input.aircastd),
+    ...(input.extensions === null ? [] : [extensions(input.extensions)]),
     {
       label: "Drone name",
       value: hostname === "" ? "Image default" : `${hostname}.local`,

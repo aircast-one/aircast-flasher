@@ -1,17 +1,23 @@
 pub mod aircastd;
+pub mod apt;
 mod cache;
 pub mod device;
 pub mod engine;
+pub mod extensions;
 pub mod model;
 pub mod provision;
 pub mod psk;
+pub mod store;
 
 #[cfg(windows)]
 pub mod win;
 
 pub use aircastd::{AircastdOutcome, AircastdPackage, AircastdUpdate};
 pub use device::AlignedDevice;
-pub use engine::{customize_image, flash, BlockDevice, FlashParams, FlashStage, BLOCK};
+pub use engine::{
+    customize_image, flash, BlockDevice, CardOutcome, FlashParams, FlashStage, BLOCK,
+};
+pub use extensions::{CardExtension, CardFile, CardPackage, ExtensionOffer, ExtensionOutcome};
 
 pub use model::{
     AccessConfig, CloudEnrollment, EncryptionConfig, InitFormat, ProvisionConfig, SshMode,

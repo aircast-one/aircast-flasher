@@ -167,6 +167,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         }
     }

@@ -2,7 +2,7 @@ use std::io::Write;
 
 use base64::Engine as _;
 use flasher_core::engine::{self, FlashParams, FlashStage};
-use flasher_core::{AircastdOutcome, AlignedDevice, ProvisionConfig};
+use flasher_core::{AlignedDevice, CardOutcome, ProvisionConfig};
 
 pub fn run_flash_helper() -> ! {
     let args: Vec<String> = std::env::args().collect();
@@ -75,10 +75,8 @@ pub fn run_flash_helper() -> ! {
         &append,
         &diag,
     ) {
-        Ok(aircastd) => {
-            if let Some(outcome) = aircastd {
-                append(&serde_json::json!({ "aircastd": outcome }).to_string());
-            }
+        Ok(written) => {
+            append(&serde_json::json!({ "written": written }).to_string());
             append("{\"stage\":\"done\"}");
             std::process::exit(0);
         }
@@ -98,7 +96,7 @@ fn flash(
     no_verify: bool,
     append: &dyn Fn(&str),
     diag: &dyn Fn(&str),
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<CardOutcome, String> {
     let json = base64::engine::general_purpose::STANDARD
         .decode(provision_b64)
         .map_err(|e| format!("Failed to decode provision config: {e}"))?;
@@ -141,7 +139,7 @@ fn open_and_run(
     cfg: &ProvisionConfig,
     progress: &mut dyn FnMut(FlashStage, u64, u64),
     diag: &dyn Fn(&str),
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<CardOutcome, String> {
     #[cfg(target_os = "macos")]
     {
         let raw = open_device_macos(device)?;
@@ -179,7 +177,7 @@ fn probe_wait_and_flash(
     cfg: &ProvisionConfig,
     progress: &mut dyn FnMut(FlashStage, u64, u64),
     diag: &dyn Fn(&str),
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<CardOutcome, String> {
     use std::io::SeekFrom;
 
     let size = dev
@@ -251,9 +249,36 @@ impl std::io::Write for UnixDevice {
 #[cfg(unix)]
 impl std::io::Seek for UnixDevice {
     fn seek(&mut self, pos: std::io::SeekFrom) -> std::io::Result<u64> {
+        #[cfg(target_os = "macos")]
+        if let std::io::SeekFrom::End(delta) = pos {
+            let target = raw_disk_size(&self.0)?
+                .checked_add_signed(delta)
+                .ok_or(std::io::ErrorKind::InvalidInput)?;
+            return self.0.seek(std::io::SeekFrom::Start(target));
+        }
         self.0.seek(pos)
     }
 }
+
+#[cfg(target_os = "macos")]
+fn raw_disk_size(disk: &std::fs::File) -> std::io::Result<u64> {
+    use std::os::unix::io::AsRawFd;
+
+    const DKIOCGETBLOCKSIZE: libc::c_ulong = 0x4004_6418;
+    const DKIOCGETBLOCKCOUNT: libc::c_ulong = 0x4008_6419;
+
+    let mut block_size = 0u32;
+    let mut block_count = 0u64;
+    let read = unsafe {
+        libc::ioctl(disk.as_raw_fd(), DKIOCGETBLOCKSIZE, &mut block_size) == 0
+            && libc::ioctl(disk.as_raw_fd(), DKIOCGETBLOCKCOUNT, &mut block_count) == 0
+    };
+    match read {
+        true => Ok(u64::from(block_size) * block_count),
+        false => Err(std::io::Error::last_os_error()),
+    }
+}
+
 #[cfg(unix)]
 impl engine::BlockDevice for UnixDevice {
     fn sync(&mut self) -> std::io::Result<()> {
@@ -380,5 +405,38 @@ mod tests {
         let err = wait_for_image_ready(p.to_str().unwrap(), std::time::Duration::ZERO)
             .expect_err("a main process that never signals must not start a write");
         assert!(err.contains("Timed out"), "got: {err}");
+    }
+
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_raw_disk_on_a_mac_reports_its_real_size() {
+        use std::io::{Seek, SeekFrom};
+
+        const SIZE: u64 = 8 * 1024 * 1024;
+        let run = |args: &[&str]| {
+            let out = std::process::Command::new("/usr/bin/hdiutil")
+                .args(args)
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "hdiutil {args:?}: {out:?}");
+            String::from_utf8(out.stdout).unwrap()
+        };
+        let image = temp_path("raw-disk").with_extension("img");
+        std::fs::File::create(&image)
+            .and_then(|file| file.set_len(SIZE))
+            .unwrap();
+        let attached = run(&[
+            "attach",
+            "-nomount",
+            "-imagekey",
+            "diskimage-class=CRawDiskImage",
+            image.to_str().unwrap(),
+        ]);
+        let disk = attached.split_whitespace().next().unwrap();
+        let ends = open_device_macos(disk).map(|mut card| {
+            [0, -4096].map(|delta| card.seek(SeekFrom::End(delta)).map_err(|e| e.to_string()))
+        });
+        run(&["detach", "-force", disk]);
+        assert_eq!(ends, Ok([Ok(SIZE), Ok(SIZE - 4096)]));
     }
 }

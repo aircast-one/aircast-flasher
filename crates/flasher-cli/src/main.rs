@@ -3,6 +3,7 @@ mod mcp;
 mod request;
 mod session;
 
+use std::collections::BTreeMap;
 use std::io::{BufRead as _, IsTerminal as _};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -50,6 +51,18 @@ enum Command {
         #[arg(
             long,
             help = "Version to download, e.g. v0.3.6 (default: newest stable)"
+        )]
+        release: Option<String>,
+        #[arg(long, help = "stable, staging or development")]
+        channel: Option<String>,
+        #[arg(long, help = "Board id from `boards`, e.g. orangepi5 (default: rpi)")]
+        board: Option<String>,
+    },
+    #[command(about = "List the extensions a card can carry, with their --extension ids")]
+    Extensions {
+        #[arg(
+            long,
+            help = "Aircast OS version, e.g. v1.0.0 (default: newest stable)"
         )]
         release: Option<String>,
         #[arg(long, help = "stable, staging or development")]
@@ -165,6 +178,19 @@ struct FlashArgs {
         help = "Copy the backup's setup onto a new drone with its own identity"
     )]
     new_drone: bool,
+    #[arg(
+        long = "extension",
+        value_name = "ID",
+        help = "Extension the drone installs on first boot, from `extensions`; repeat for more"
+    )]
+    extensions: Vec<String>,
+    #[arg(
+        long = "set",
+        value_name = "ID.FIELD=VALUE",
+        value_parser = extension_setting,
+        help = "A setting for a picked extension, e.g. aircast-modem.apn=internet; `extensions` lists the fields; repeat for more"
+    )]
+    settings: Vec<ExtensionSetting>,
     #[arg(long, short = 'y', help = "Erase without asking")]
     yes: bool,
 }
@@ -261,9 +287,28 @@ impl FlashArgs {
                 backup: backup.clone(),
                 same_drone: self.same_drone,
             }),
+            extensions: self.extensions.clone(),
+            extension_settings: self.settings.iter().cloned().fold(
+                BTreeMap::new(),
+                |mut all: flasher_ops::extensions::ExtensionSettings, (id, field, value)| {
+                    all.entry(id).or_default().insert(field, value);
+                    all
+                },
+            ),
             rejoins_tailnet: false,
         }
     }
+}
+
+type ExtensionSetting = (String, String, String);
+
+fn extension_setting(raw: &str) -> Result<ExtensionSetting, String> {
+    raw.split_once('=')
+        .and_then(|(at, value)| {
+            let (id, field) = at.split_once('.')?;
+            Some((id.to_string(), field.to_string(), value.to_string()))
+        })
+        .ok_or_else(|| "write it as ID.FIELD=VALUE, like aircast-modem.apn=internet".to_string())
 }
 
 fn say(line: String) -> Result<(), String> {
@@ -442,6 +487,10 @@ async fn flash(args: &FlashArgs, json: bool) -> Result<(), String> {
             );
             println!("SSH: {}", outcome.ssh);
             println!("aircastd: {}", outcome.aircastd);
+            outcome
+                .extensions
+                .iter()
+                .for_each(|line| println!("Extension: {line}"));
             if let Some(address) = &outcome.address {
                 println!(
                     "Once it boots: {address}  (`aircast-flasher-cli find {}`)",
@@ -604,6 +653,36 @@ async fn run(cli: Cli) -> Result<(), String> {
                 (true, _) => print_json(&cards),
                 (false, true) => tell("No SD card found — insert one.".to_string()),
                 (false, false) => say(cards.iter().map(card_line).collect::<Vec<_>>().join("\n")),
+            }
+        }
+        Command::Extensions {
+            release,
+            channel,
+            board,
+        } => {
+            let release =
+                request::pick_release(release.as_deref(), channel.clone(), board.clone()).await?;
+            let listing = flasher_ops::extensions::list(&release.version).await?;
+            if let Some(why) = &listing.store_problem {
+                eprintln!("Community extensions aren't listed: {why}");
+            }
+            let offers = &listing.offers;
+            match json {
+                true => print_json(&listing),
+                false if offers.is_empty() => tell(format!(
+                    "Aircast OS {} can't take extensions from the card",
+                    release.version
+                )),
+                false => say(offers
+                    .iter()
+                    .flat_map(|offer| {
+                        std::iter::once(format!("{}  {}  {}", offer.id, offer.name, offer.summary))
+                            .chain(offer.setup.iter().map(|field| {
+                                format!("  --set {}.{}=…  {}", offer.id, field.name, field.label)
+                            }))
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n")),
             }
         }
         Command::Download {
