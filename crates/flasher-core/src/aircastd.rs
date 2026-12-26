@@ -5,12 +5,12 @@ use sha2::{Digest, Sha256};
 
 use crate::cache::CachedDevice;
 use crate::engine::{fat_partition_extent, BlockDevice};
+use crate::extensions::{CardFile, CardPackage};
 
 pub const MIN_IMAGE: &str = "0.4.0-beta.4";
 
 const UPDATE_DIR: &str = "aircast-update";
-const DEB_PATH: &str = "aircast-update/aircastd.deb";
-const SHA_PATH: &str = "aircast-update/aircastd.deb.sha256";
+const DEB_FILE: &str = "aircastd.deb";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AircastdPackage {
@@ -70,6 +70,14 @@ pub fn channel(image: &str) -> Option<&'static str> {
     })
 }
 
+pub fn takes_extensions(image: &str) -> bool {
+    image_version(image).is_some_and(|version| has_extensions(&version))
+}
+
+fn has_extensions(version: &semver::Version) -> bool {
+    (version.major, version.minor) >= (1, 1)
+}
+
 fn image_version(image: &str) -> Option<semver::Version> {
     let name = image.rsplit(['/', '\\']).next()?;
     let stem = name.split(".img").next()?;
@@ -83,41 +91,19 @@ pub fn sha256_hex(bytes: &[u8]) -> String {
     format!("{:x}", Sha256::digest(bytes))
 }
 
-pub fn newest(index: &str) -> Option<AircastdPackage> {
-    index
-        .lines()
-        .collect::<Vec<_>>()
-        .split(|line| line.trim().is_empty())
-        .filter_map(arm64_aircastd)
-        .max_by(|a, b| a.0.cmp(&b.0))
-        .map(|(_, package)| package)
-}
-
-fn arm64_aircastd(stanza: &[&str]) -> Option<(semver::Version, AircastdPackage)> {
-    let field = |name: &str| {
-        stanza
-            .iter()
-            .filter(|line| !line.starts_with([' ', '\t']))
-            .filter_map(|line| line.split_once(':'))
-            .find(|(key, _)| *key == name)
-            .map(|(_, value)| value.trim())
+pub fn newest(index: &str, image: &str) -> Option<AircastdPackage> {
+    let extensions = takes_extensions(image);
+    let usable = |deb: &crate::apt::Deb| {
+        deb.name == "aircastd" && (extensions || !has_extensions(&deb.version))
     };
-    (field("Package")? == "aircastd" && field("Architecture")? == "arm64").then_some(())?;
-    let version = semver::Version::parse(&field("Version")?.replace('~', "-")).ok()?;
-    let sha256 = field("SHA256")
-        .filter(|s| s.len() == 64 && s.chars().all(|c| c.is_ascii_hexdigit()))?
-        .to_ascii_lowercase();
-    let filename = field("Filename")
-        .filter(|f| !f.starts_with('/') && !f.split('/').any(|part| part == ".."))?
-        .to_string();
-    Some((
-        version.clone(),
-        AircastdPackage {
-            version: format!("v{version}"),
-            filename,
-            sha256,
-        },
-    ))
+    crate::apt::newest(index, usable)
+        .into_iter()
+        .next()
+        .map(|deb| AircastdPackage {
+            version: format!("v{}", deb.version),
+            filename: deb.filename,
+            sha256: deb.sha256,
+        })
 }
 
 pub(crate) fn add_to_card(
@@ -125,15 +111,44 @@ pub(crate) fn add_to_card(
     first_block: &[u8],
     update: &AircastdUpdate,
 ) -> Result<AircastdOutcome, String> {
+    let package = CardPackage {
+        file: DEB_FILE.into(),
+        sha256: update.sha256.clone(),
+        deb: update.deb.clone(),
+    };
+    write_to_card(
+        device,
+        first_block,
+        "aircastd",
+        UPDATE_DIR,
+        &[package],
+        None,
+    )
+    .map(|skipped| {
+        skipped.map_or_else(
+            || AircastdOutcome::Added(update.version.clone()),
+            AircastdOutcome::Skipped,
+        )
+    })
+}
+
+pub(crate) fn write_to_card(
+    device: &mut dyn BlockDevice,
+    first_block: &[u8],
+    what: &str,
+    dir: &str,
+    packages: &[CardPackage],
+    settings: Option<&CardFile>,
+) -> Result<Option<String>, String> {
     let mut cache = CachedDevice::new(device).map_err(|e| format!("open the card: {e}"))?;
-    match stage(&mut cache, first_block, update) {
-        Err(reason) => Ok(AircastdOutcome::Skipped(reason)),
+    match stage(&mut cache, first_block, what, dir, packages, settings) {
+        Err(reason) => Ok(Some(reason)),
         Ok(()) => {
             cache.dirty_mut().for_each(drop_lfn_from_dot_entries);
             cache
                 .commit()
-                .map(|()| AircastdOutcome::Added(update.version.clone()))
-                .map_err(|e| format!("write aircastd to the card: {e}"))
+                .map(|()| None)
+                .map_err(|e| format!("write {what} to the card: {e}"))
         }
     }
 }
@@ -173,50 +188,76 @@ fn drop_lfn_from_dot_entries(chunk: &mut [u8]) {
     }
 }
 
+fn read_package(what: &str, package: &CardPackage) -> Result<Vec<u8>, String> {
+    let deb = std::fs::read(&package.deb)
+        .map_err(|e| format!("couldn't read the {what} download ({e})"))?;
+    match sha256_hex(&deb) == package.sha256 {
+        true => Ok(deb),
+        false => Err(format!("the {what} download doesn't match its checksum")),
+    }
+}
+
 fn stage(
     cache: &mut CachedDevice<'_>,
     first_block: &[u8],
-    update: &AircastdUpdate,
+    what: &str,
+    dir: &str,
+    packages: &[CardPackage],
+    settings: Option<&CardFile>,
 ) -> Result<(), String> {
-    let deb = std::fs::read(&update.deb)
-        .map_err(|e| format!("couldn't read the aircastd download ({e})"))?;
-    if sha256_hex(&deb) != update.sha256 {
-        return Err("the aircastd download doesn't match its checksum".into());
-    }
+    let debs = packages
+        .iter()
+        .map(|package| read_package(what, package))
+        .collect::<Result<Vec<_>, _>>()?;
     let (offset, length) = fat_partition_extent(first_block)
-        .map_err(|_| "the image has no boot partition to carry aircastd".to_string())?;
+        .map_err(|_| format!("the image has no boot partition to carry {what}"))?;
     let unreadable = |e: std::io::Error| format!("couldn't open the card's boot partition ({e})");
     let slice = fscommon::StreamSlice::new(cache, offset, offset + length).map_err(unreadable)?;
     let fs = fatfs::FileSystem::new(slice, fatfs::FsOptions::new()).map_err(unreadable)?;
     let stats = fs.stats().map_err(unreadable)?;
     let cluster = u64::from(stats.cluster_size());
-    let needed = (deb.len() as u64).div_ceil(cluster) + 2;
+    let needed = debs
+        .iter()
+        .map(|deb| (deb.len() as u64).div_ceil(cluster) + 2)
+        .sum::<u64>()
+        + settings.map_or(0, |s| (s.contents.len() as u64).div_ceil(cluster));
     let free = u64::from(stats.free_clusters());
     if free < needed {
         return Err(format!(
-            "the card's boot partition has no room for aircastd ({:.1} MB free, {:.1} MB needed)",
+            "the card's boot partition has no room for {what} ({:.1} MB free, {:.1} MB needed)",
             (free * cluster) as f64 / 1e6,
             (needed * cluster) as f64 / 1e6
         ));
     }
-    let failed = |e: std::io::Error| format!("couldn't write aircastd to the boot partition ({e})");
+    let failed = |e: std::io::Error| format!("couldn't write {what} to the boot partition ({e})");
     let written = {
         let root = fs.root_dir();
-        root.create_dir(UPDATE_DIR).and_then(|_| {
-            [
-                (DEB_PATH, deb.as_slice()),
-                (SHA_PATH, format!("{}\n", update.sha256).as_bytes()),
-            ]
-            .iter()
-            .try_for_each(|(path, bytes)| {
-                let mut file = root.create_file(path)?;
-                file.truncate()?;
-                file.write_all(bytes)
+        root.create_dir(dir).and_then(|folder| {
+            packages.iter().zip(&debs).try_for_each(|(package, deb)| {
+                write_file(&folder, &package.file, deb)?;
+                write_file(
+                    &folder,
+                    &format!("{}.sha256", package.file),
+                    format!("{}\n", package.sha256).as_bytes(),
+                )
+            })?;
+            settings.map_or(Ok(()), |s| {
+                write_file(&folder, &s.file, s.contents.as_bytes())
             })
         })
     };
     written.map_err(failed)?;
     fs.unmount().map_err(failed)
+}
+
+fn write_file<T: fatfs::ReadWriteSeek>(
+    folder: &fatfs::Dir<'_, T>,
+    name: &str,
+    bytes: &[u8],
+) -> std::io::Result<()> {
+    let mut file = folder.create_file(name)?;
+    file.truncate()?;
+    file.write_all(bytes)
 }
 
 #[cfg(test)]
@@ -254,7 +295,7 @@ mod tests {
         .join("\n");
 
         assert_eq!(
-            newest(&index),
+            newest(&index, "v1.0.0"),
             Some(AircastdPackage {
                 version: "v0.4.6".into(),
                 filename: "pool/main/a/aircastd/aircastd_0.4.6_linux_arm64.deb".into(),
@@ -271,24 +312,31 @@ mod tests {
         ]
         .join("\r\n");
         assert_eq!(
-            newest(&index).map(|p| p.version).as_deref(),
+            newest(&index, "v1.0.0").map(|p| p.version).as_deref(),
             Some("v0.4.6-rc.19")
         );
     }
 
     #[test]
     fn an_index_without_a_usable_aircastd_has_nothing_to_offer() {
-        assert_eq!(newest(""), None);
-        assert_eq!(newest("<html>404 Not Found</html>"), None);
-        assert_eq!(newest(&stanza("aircastd", "arm64", "0.4.6", "abc")), None);
+        assert_eq!(newest("", "v1.0.0"), None);
+        assert_eq!(newest("<html>404 Not Found</html>", "v1.0.0"), None);
         assert_eq!(
-            newest(&stanza("aircastd", "arm64", "not-a-version", SHA_A)),
+            newest(&stanza("aircastd", "arm64", "0.4.6", "abc"), "v1.0.0"),
+            None
+        );
+        assert_eq!(
+            newest(
+                &stanza("aircastd", "arm64", "not-a-version", SHA_A),
+                "v1.0.0"
+            ),
             None
         );
         assert_eq!(
             newest(
                 &stanza("aircastd", "arm64", "0.4.6", SHA_A)
-                    .replace("Filename: pool/", "Filename: ../../pool/")
+                    .replace("Filename: pool/", "Filename: ../../pool/"),
+                "v1.0.0"
             ),
             None
         );
@@ -301,12 +349,10 @@ mod tests {
             "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
         );
         assert_eq!(
-            newest(&stanza(
-                "aircastd",
-                "arm64",
-                "0.4.6",
-                &SHA_A.to_ascii_uppercase()
-            ))
+            newest(
+                &stanza("aircastd", "arm64", "0.4.6", &SHA_A.to_ascii_uppercase()),
+                "v1.0.0"
+            )
             .map(|p| p.sha256),
             Some(SHA_A.to_string())
         );
@@ -322,6 +368,28 @@ mod tests {
         assert!(takes("v0.5.1"));
         assert!(!takes("my-own-build.img"));
         assert!(!takes("not-a-version"));
+    }
+
+    #[test]
+    fn extensions_start_with_v1_1_0_and_its_betas() {
+        let takes = |image: &str| takes_extensions(image);
+        assert!(!takes("v1.0.0"));
+        assert!(!takes("v1.0.9"));
+        assert!(!takes("aircast-orangepi5-v1.0.0.img.xz"));
+        assert!(!takes("my-own-build.img"));
+        assert!(takes("v1.1.0-beta.1"));
+        assert!(takes("aircast-lite-arm64-v1.1.0.img.xz"));
+        assert!(takes("v2.0.0"));
+    }
+
+    #[test]
+    fn an_image_before_extensions_stays_on_an_aircastd_before_them() {
+        let index = ["1.0.0", "1.0.3", "1.1.0~rc.1", "1.1.0"]
+            .map(|version| stanza("aircastd", "arm64", version, SHA_A))
+            .join("\n");
+        let version = |image| newest(&index, image).map(|p| p.version);
+        assert_eq!(version("v1.0.0").as_deref(), Some("v1.0.3"));
+        assert_eq!(version("v1.1.0-beta.1").as_deref(), Some("v1.1.0"));
     }
 
     #[test]

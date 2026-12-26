@@ -162,6 +162,17 @@ impl Flasher {
     }
 
     #[tool(
+        description = "List the extensions a card can carry for an Aircast OS version: the id to pass in flash_card's extensions, name, summary, size in bytes, whether the drone needs internet to finish installing it, the author and permissions of a community extension, and under setup the settings that extension_settings can give it."
+    )]
+    async fn list_extensions(
+        &self,
+        Parameters(p): Parameters<DownloadParams>,
+    ) -> Result<String, String> {
+        let release = request::pick_release(p.release.as_deref(), p.channel, p.board).await?;
+        json(&flasher_ops::extensions::list(&release.version).await?)
+    }
+
+    #[tool(
         description = "List the removable SD cards this computer can write, with their disk paths."
     )]
     async fn list_cards(&self) -> Result<String, String> {

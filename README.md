@@ -73,6 +73,22 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   The image installs it on first boot only if it's newer than its own. Offline,
   an older image, or no room on the boot partition: the card keeps the image's
   aircastd and the summary and the CLI say so — the flash never fails over it.
+- **Extensions on the card** — the Extensions step lists the `aircast-*` packages
+  with an `Aircast-Manifest` in the same apt channel. Each pick is written to
+  `aircast-extensions/<package>.deb` on the boot partition, with the packages it
+  depends on that the channel also carries as `<package>_<dependency>.deb`, and a
+  `.sha256` next to every file. aircastd installs them on first boot without
+  internet. Extensions start with Aircast OS v1.1.0: for an older image the step
+  isn't shown, and the card gets the newest aircastd before 1.1.0. The list is also
+  empty until the channel's aircastd carries `Provides: aircast-card-extensions`. A
+  pick that can't be downloaded or doesn't
+  fit is named on the result screen; the flash never fails over it.
+  A manifest can list settings under `setup`; the step shows them under the pick
+  and anything changed goes to `aircast-extensions/<package>.json`, which aircastd
+  hands to the extension after installing it and then deletes from the card.
+  Remote access selects the Tailscale extension by itself, and fight mode doesn't
+  write a card without it. An image with no such extension in its channel still
+  has Tailscale built in.
 - **Remote access (optional)** — paste a pre-auth key and it is provisioned into
   aircastd's store, so the device joins your tailnet on first boot with no
   sign-in. Getting that key needs a Tailscale account, so the step checks this
@@ -256,6 +272,7 @@ Or build it from this repo: `just cli` → `target/release/aircast-flasher-cli`.
 | `releases [--channel C]` | Aircast OS releases (stable, staging, development) |
 | `cards` | Removable SD cards this computer can write |
 | `download [--release V] [--channel C]` | Fetch an image into the shared cache, print its path |
+| `extensions` | List the extensions a card can carry |
 | `flash --disk D [options]` | Erase a card, write Aircast OS and configure it |
 | `devices` | Aircast devices answering on this computer's tailnet |
 | `find <hostname>` | Locate a freshly flashed device by `<hostname>.local` or its hotspot and print the IP it answered on |
@@ -286,6 +303,8 @@ Every command takes `--json`.
 | `--cloud-unlock` | Also unlock through Aircast Cloud (needs `cloud login`) |
 | `--recovery-file PATH` | Where the recovery key is saved; must not exist yet |
 | `--fight` | Fight mode: no logs on the drone, tailnet-only |
+| `--extension ID` | An extension the drone installs on first boot, from `extensions`. Repeat for more |
+| `--set ID.FIELD=VALUE` | A setting for a picked extension, like `aircast-modem.apn=internet`. Repeat for more |
 | `--restore ID` + `--same-drone` or `--new-drone` | Put a saved backup on the card. Same drone: it comes back as the same aircraft, hostname defaults to the backup's. New drone: copy the setup, new identity. The backup's fight mode, password login, encryption servers and control server apply unless given here, and each one taken is printed as `From the backup: …` |
 | `--yes` | Erase without the prompt |
 
@@ -321,7 +340,7 @@ claude mcp add aircast-flasher -- /usr/local/bin/aircast-flasher-cli mcp
 
 | Tool | Does |
 |---|---|
-| `list_releases`, `list_cards` | Same as `releases` / `cards` |
+| `list_releases`, `list_cards`, `list_extensions` | Same as `releases` / `cards` / `extensions` |
 | `download_image` | Fetch an image ahead of time (streams progress) |
 | `flash_card` | Same options as `flash`; must repeat the disk in `confirmErase`. Streams progress and stops when the call is cancelled |
 | `list_devices`, `find_device` | Same as `devices` / `find` |

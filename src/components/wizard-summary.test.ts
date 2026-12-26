@@ -9,6 +9,7 @@ import { STEP } from "./wizard-types.ts";
 const base: SummaryInput = {
   image: "Aircast OS v0.3.0",
   aircastd: "builtIn",
+  extensions: { offers: [], picked: [] },
   hostname: "falcon-01",
   ssid: "field-net",
   noWifi: false,
@@ -52,6 +53,41 @@ test("names the aircastd going on the card, and that it isn't changed here", () 
   assert.equal(row(null)?.value, "Checking for the newest…");
   assert.equal(row(null)?.step, STEP.storage);
   assert.equal(row("builtIn")?.warn, undefined);
+});
+
+test("names the extensions going on the card", () => {
+  const offers = [
+    {
+      id: "aircast-flightlog",
+      name: "Flight log",
+      summary: "",
+      category: "",
+      icon: "",
+      version: "1.0.1",
+      size: 1,
+      needsInternet: false,
+      author: null,
+      permissions: [],
+      setup: [],
+    },
+  ];
+  const value = (extensions: SummaryInput["extensions"]) =>
+    valueOf({ ...base, extensions }, "Extensions");
+  assert.equal(value({ offers, picked: [] }), "None");
+  assert.equal(
+    value({ offers, picked: ["aircast-flightlog"] }),
+    "Flight log",
+  );
+  assert.equal(
+    value({ offers: undefined, picked: ["aircast-flightlog"] }),
+    "aircast-flightlog",
+  );
+  assert.equal(
+    buildSummary({ ...base, extensions: null }).some(
+      ({ label }) => label === "Extensions",
+    ),
+    false,
+  );
 });
 
 test("reports the hostname as the address the device answers on", () => {

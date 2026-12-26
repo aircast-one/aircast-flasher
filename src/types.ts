@@ -48,6 +48,48 @@ export type AircastdOutcome =
   | { skipped: string }
   | "builtIn";
 
+export interface ExtensionOffer {
+  id: string;
+  name: string;
+  summary: string;
+  category: string;
+  icon: string;
+  version: string;
+  size: number;
+  needsInternet: boolean;
+  author: string | null;
+  permissions: string[];
+  setup: SetupField[];
+}
+
+export interface ExtensionListing {
+  offers: ExtensionOffer[];
+  storeProblem: string | null;
+}
+
+export interface SetupField {
+  name: string;
+  label: string;
+  type: string;
+  value: string;
+  placeholder: string;
+  hint: string;
+  required: boolean;
+  options: { value: string; label: string }[];
+}
+
+export type ExtensionSettings = Record<string, Record<string, string>>;
+
+export interface ExtensionOutcome {
+  name: string;
+  skipped: string | null;
+}
+
+export interface Written {
+  aircastd: AircastdOutcome;
+  extensions: ExtensionOutcome[];
+}
+
 export interface DownloadResult {
   image_path: string;
   checksum: string;
@@ -221,6 +263,8 @@ export interface Settings {
   localImagePath: string | null;
   board: string | null;
   backgroundBackups: boolean | null;
+  extensions: string[];
+  extensionSettings: ExtensionSettings;
 }
 
 export interface KeyWrite {

@@ -14,6 +14,7 @@ export const WIZARD_STEPS: SidebarStep[] = [
   { id: STEP.os, label: "Operating system" },
   { id: STEP.network, label: "Network" },
   { id: STEP.access, label: "Access" },
+  { id: STEP.extensions, label: "Extensions" },
   { id: STEP.storage, label: "Storage" },
   { id: STEP.write, label: "Write" },
 ];
@@ -69,6 +70,7 @@ export function WizardSidebar({
   current,
   highestReached,
   writing,
+  extensions,
   onSelect,
   fleetView,
   onFleetView,
@@ -79,6 +81,7 @@ export function WizardSidebar({
   current: WizardStep;
   highestReached: WizardStep;
   writing: boolean;
+  extensions: boolean;
   onSelect: (step: WizardStep) => void;
   fleetView: FleetView | null;
   onFleetView: (view: FleetView) => void;
@@ -104,7 +107,9 @@ export function WizardSidebar({
         <p className="px-2 pb-1 text-xs font-medium tracking-wide text-muted-foreground uppercase">
           Setup steps
         </p>
-        {WIZARD_STEPS.map((s, i) => {
+        {WIZARD_STEPS.filter(
+          (s) => extensions || s.id !== STEP.extensions,
+        ).map((s, i) => {
           const isActive = fleetView === null && s.id === current;
           const isDone = s.id < current;
           const isClickable =

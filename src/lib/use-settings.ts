@@ -33,6 +33,8 @@ const EMPTY: Settings = {
   localImagePath: null,
   board: null,
   backgroundBackups: null,
+  extensions: [],
+  extensionSettings: {},
 };
 
 export function useSettings(): {

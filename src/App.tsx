@@ -8,6 +8,7 @@ import {
   mintAuthKey,
   detectSshKeys,
   downloadImage,
+  listExtensions,
   prepareAircastd,
   prepareImage,
   fetchTangAdv,
@@ -29,7 +30,7 @@ import {
 } from "@/api";
 import type {
   AccessConfig,
-  AircastdOutcome,
+  Written,
   Board,
   EncryptionConfig,
   TangServer,
@@ -99,6 +100,16 @@ import { StepConsent } from "@/components/step-consent";
 import { StepImage } from "@/components/step-image";
 import { StepNetwork } from "@/components/step-network";
 import { StepAccess } from "@/components/step-access";
+import { StepExtensions } from "@/components/step-extensions";
+import {
+  missingSettings,
+  isCommunity,
+  pickedExtensions,
+  takesExtensions,
+  pickedSettings,
+  togglePick,
+  withSetting,
+} from "@/components/extensions";
 import { JobView } from "@/components/job-view";
 import { DevicesView } from "@/components/devices-view";
 import {
@@ -123,6 +134,7 @@ const STEP_NAME: Record<WizardStep, string> = {
   [STEP.os]: "image",
   [STEP.network]: "network",
   [STEP.access]: "access",
+  [STEP.extensions]: "extensions",
   [STEP.storage]: "storage",
   [STEP.write]: "write",
 };
@@ -458,7 +470,7 @@ function App() {
       encryption: EncryptionConfig | null;
       cloudCard: string | null;
       cloud: CloudOutcome;
-      aircastd: AircastdOutcome;
+      written: Written;
     },
     unknown,
     FlashVars
@@ -521,7 +533,7 @@ function App() {
             );
       setProgress({ phase: "flashing", progress: null });
       setCardTouched(true);
-      const aircastd = await flashImage({
+      const written = await flashImage({
         jobId: vars.jobId,
         imagePath,
         targetDisk: vars.targetDisk,
@@ -532,6 +544,8 @@ function App() {
         encryption,
         fightMode: vars.fightMode,
         restore: vars.restore,
+        extensions: vars.extensions,
+        extensionSettings: vars.extensionSettings,
         cloudEnroll: link?.enroll ?? null,
         initFormat: "cloud-init" satisfies InitFormat,
       });
@@ -539,7 +553,7 @@ function App() {
         encryption,
         cloudCard: keyset?.id ?? null,
         cloud: link?.cloud ?? null,
-        aircastd,
+        written,
       };
     },
     onSuccess: (result, vars) => {
@@ -591,6 +605,16 @@ function App() {
     retry: false,
   });
 
+  const withExtensions = takesExtensions(
+    sourceKind === "aircast" ? (release?.version ?? null) : localFileName,
+  );
+  const extensionsQuery = useQuery({
+    queryKey: ["extensions", aircastdImage],
+    queryFn: () => listExtensions(aircastdImage!),
+    enabled: aircastdImage !== null && withExtensions,
+    retry: false,
+  });
+
   const sourceReady =
     sourceKind === "aircast" ? release !== null : localPath !== null;
   const encryptionAvailable =
@@ -626,7 +650,22 @@ function App() {
     selectedDevice !== undefined &&
     selectedDevice.size > 0 &&
     selectedDevice.size < requiredCardBytes;
+  const remoteEnrolled = rejoins || tailnetKey.trim() !== "";
+  const offers = withExtensions ? extensionsQuery.data?.offers : [];
+  const extensions = pickedExtensions(
+    offers,
+    settings.extensions,
+    remoteEnrolled,
+  );
   const storageProblems: Problem[] = [
+    ...missingSettings(
+      offers,
+      extensions,
+      settings.extensionSettings,
+    ).map(({ message }) => ({
+      message,
+      fix: () => setStep(STEP.extensions),
+    })),
     ...(sourceReady
       ? []
       : [
@@ -692,7 +731,6 @@ function App() {
   ];
   const canProceed = storageProblems.length === 0;
 
-  const remoteEnrolled = rejoins || tailnetKey.trim() !== "";
   const marks = backupMarks(restoreCard, {
     rejoins,
     selfHosted: settings.selfHosted,
@@ -712,6 +750,7 @@ function App() {
   const summary = buildSummary({
     image: imageLabel,
     aircastd: aircastdQuery.data ?? null,
+    extensions: withExtensions ? { offers, picked: extensions } : null,
     hostname,
     ssid,
     noWifi,
@@ -807,6 +846,12 @@ function App() {
           ? null
           : { backup: restore.backup, sameDrone: restore.sameDrone },
       cloudAccount: linkedAccount(cloudLink),
+      extensions,
+      extensionSettings: pickedSettings(
+        offers,
+        extensions,
+        settings.extensionSettings,
+      ),
     };
     setLastVars(vars);
     flashMutation.mutate(vars);
@@ -950,6 +995,7 @@ function App() {
           current={step}
           highestReached={step}
           writing={writing}
+          extensions={withExtensions}
           onSelect={(s) => {
             setFleetView(null);
             setStep(s);
@@ -1078,6 +1124,45 @@ function App() {
                 onEnabled: enableFightMode,
               }}
               onBack={() => setStep(STEP.network)}
+              onNext={() =>
+                setStep(withExtensions ? STEP.extensions : STEP.storage)
+              }
+            />
+          ) : step === STEP.extensions ? (
+            <StepExtensions
+              offers={offers ?? []}
+              storeProblem={extensionsQuery.data?.storeProblem ?? null}
+              leftOut={
+                settings.extensions.filter(
+                  (id) => isCommunity(id) && !extensions.includes(id),
+                ).length
+              }
+              loading={extensionsQuery.isLoading}
+              error={
+                extensionsQuery.isError
+                  ? errorMessage(extensionsQuery.error, "the store did not answer")
+                  : null
+              }
+              onRetry={() => void extensionsQuery.refetch()}
+              picked={extensions}
+              settings={settings.extensionSettings}
+              remoteAccess={remoteEnrolled}
+              onSetting={(id, field, value) =>
+                void update({
+                  extensionSettings: withSetting(
+                    settings.extensionSettings,
+                    id,
+                    field,
+                    value,
+                  ),
+                })
+              }
+              onPick={(id, on) =>
+                void update({
+                  extensions: togglePick(settings.extensions, id, on),
+                })
+              }
+              onBack={() => setStep(STEP.access)}
               onNext={() => setStep(STEP.storage)}
             />
           ) : step === STEP.storage ? (
@@ -1093,7 +1178,9 @@ function App() {
               cloudLink={cloudLink}
               onCloudLink={(on) => void update({ cloudLink: on })}
               problems={storageProblems}
-              onBack={() => setStep(STEP.access)}
+              onBack={() =>
+                setStep(withExtensions ? STEP.extensions : STEP.access)
+              }
               onEditStep={setStep}
               onFlash={handleFlash}
             />
@@ -1118,7 +1205,8 @@ function App() {
               }
               encryption={flashMutation.data?.encryption ?? null}
               cloud={flashMutation.data?.cloud ?? null}
-              aircastd={flashMutation.data?.aircastd ?? null}
+              aircastd={flashMutation.data?.written.aircastd ?? null}
+              extensions={flashMutation.data?.written.extensions ?? []}
               success={flashMutation.isSuccess}
               cancelled={stopped}
               error={

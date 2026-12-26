@@ -2,9 +2,11 @@ use std::io::{Cursor, Read, Seek, SeekFrom, Write};
 use std::time::{Duration, Instant};
 
 use mbrman::MBR;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
 use crate::aircastd::AircastdOutcome;
+use crate::extensions::ExtensionOutcome;
 use crate::provision::{ProvisionFile, ProvisionPlan};
 use crate::ProvisionConfig;
 
@@ -46,6 +48,12 @@ pub enum FlashStage {
     Customize,
 }
 
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CardOutcome {
+    pub aircastd: Option<AircastdOutcome>,
+    pub extensions: Vec<ExtensionOutcome>,
+}
+
 pub struct FlashParams {
     pub image_len: u64,
     pub verify: bool,
@@ -57,7 +65,7 @@ pub fn flash(
     params: &FlashParams,
     provision: &ProvisionConfig,
     progress: &mut dyn FnMut(FlashStage, u64, u64),
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<CardOutcome, String> {
     let image_len = params.image_len;
 
     let mut first_block = vec![0u8; BLOCK];
@@ -138,7 +146,7 @@ pub fn flash(
 
     progress(FlashStage::Customize, 0, 0);
     customize(device, &first_block, provision)?;
-    let aircastd = add_aircastd(device, &first_block, provision)?;
+    let aircastd = add_packages(device, &first_block, provision)?;
 
     device
         .seek(SeekFrom::Start(0))
@@ -170,7 +178,7 @@ fn zero_tail(device: &mut dyn BlockDevice) -> Result<(), String> {
 pub fn customize_image(
     image: &mut dyn BlockDevice,
     provision: &ProvisionConfig,
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<CardOutcome, String> {
     image
         .seek(SeekFrom::Start(0))
         .map_err(|e| ioerr("seek to image start", e))?;
@@ -178,19 +186,34 @@ pub fn customize_image(
     let first_len = read_full(image, &mut first_block).map_err(|e| ioerr("read image", e))?;
     first_block.truncate(first_len);
     customize(image, &first_block, provision)?;
-    add_aircastd(image, &first_block, provision)
+    add_packages(image, &first_block, provision)
 }
 
-fn add_aircastd(
+fn add_packages(
     device: &mut dyn BlockDevice,
     first_block: &[u8],
     provision: &ProvisionConfig,
-) -> Result<Option<AircastdOutcome>, String> {
-    provision
+) -> Result<CardOutcome, String> {
+    let aircastd = provision
         .aircastd
         .as_ref()
         .map(|update| crate::aircastd::add_to_card(device, first_block, update))
-        .transpose()
+        .transpose()?;
+    let extensions = provision
+        .extensions
+        .iter()
+        .map(|extension| {
+            let outcome = crate::extensions::add_to_card(device, first_block, extension)?;
+            match crate::extensions::unreachable_without(extension, &outcome) {
+                Some(why) if provision.fight_mode => Err(why),
+                _ => Ok(outcome),
+            }
+        })
+        .collect::<Result<_, _>>()?;
+    Ok(CardOutcome {
+        aircastd,
+        extensions,
+    })
 }
 
 fn customize(
@@ -527,6 +550,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         }
     }
@@ -558,6 +582,14 @@ mod tests {
     }
 
     fn flash_with_aircastd(update: crate::AircastdUpdate) -> (Vec<u8>, Option<AircastdOutcome>) {
+        let (card, outcome) = flash_with(Some(update), Vec::new());
+        (card, outcome.aircastd)
+    }
+
+    fn flash_with(
+        aircastd: Option<crate::AircastdUpdate>,
+        extensions: Vec<crate::CardExtension>,
+    ) -> (Vec<u8>, CardOutcome) {
         let image = build_image();
         let mut device = MemDevice::zeroed(image.len());
         let params = FlashParams {
@@ -565,7 +597,8 @@ mod tests {
             verify: true,
         };
         let cfg = ProvisionConfig {
-            aircastd: Some(update),
+            aircastd,
+            extensions,
             ..cloud_init_config()
         };
         let outcome = flash(
@@ -575,7 +608,7 @@ mod tests {
             &cfg,
             &mut |_, _, _| {},
         )
-        .expect("an aircastd problem must not fail the flash");
+        .expect("a package problem must not fail the flash");
         (device.into_bytes(), outcome)
     }
 
@@ -597,6 +630,130 @@ mod tests {
             Some(format!("{}\n", crate::aircastd::sha256_hex(&deb)))
         );
         assert!(read_fat_file(&card, "user-data").is_some_and(|u| u.contains("hostname: aircast")));
+    }
+
+    fn card_package(file: &str, deb: &[u8]) -> crate::CardPackage {
+        let update = aircastd_update(file, deb);
+        crate::CardPackage {
+            file: file.into(),
+            sha256: update.sha256,
+            deb: update.deb,
+        }
+    }
+
+    #[test]
+    fn extensions_land_next_to_the_packages_they_need() {
+        let extension = |name: &str, packages| crate::CardExtension {
+            name: name.into(),
+            packages,
+            settings: (name == "Flight log").then(|| crate::CardFile {
+                file: "aircast-flightlog.json".into(),
+                contents: r#"{"keep":"30"}"#.into(),
+            }),
+        };
+        let (card, outcome) = flash_with(
+            Some(aircastd_update("with-extensions", b"aircastd")),
+            vec![
+                extension(
+                    "Tailscale",
+                    vec![
+                        card_package("aircast-tailscale.deb", b"extension"),
+                        card_package("aircast-tailscale_tailscale.deb", b"tailscale"),
+                    ],
+                ),
+                extension(
+                    "Broken",
+                    vec![crate::CardPackage {
+                        sha256: "0".repeat(64),
+                        ..card_package("aircast-broken.deb", b"broken")
+                    }],
+                ),
+                extension(
+                    "Flight log",
+                    vec![card_package("aircast-flightlog.deb", b"flightlog")],
+                ),
+            ],
+        );
+
+        assert!(matches!(outcome.aircastd, Some(AircastdOutcome::Added(_))));
+        assert_eq!(
+            outcome
+                .extensions
+                .iter()
+                .map(|e| (e.name.as_str(), e.skipped.is_some()))
+                .collect::<Vec<_>>(),
+            [
+                ("Tailscale", false),
+                ("Broken", true),
+                ("Flight log", false)
+            ]
+        );
+        [
+            ("aircast-tailscale.deb", b"extension".as_slice()),
+            ("aircast-tailscale_tailscale.deb", b"tailscale"),
+            ("aircast-flightlog.deb", b"flightlog"),
+        ]
+        .into_iter()
+        .for_each(|(file, deb)| {
+            let path = format!("aircast-extensions/{file}");
+            assert_eq!(read_fat_bytes(&card, &path).as_deref(), Some(deb), "{file}");
+            assert_eq!(
+                read_fat_file(&card, &format!("{path}.sha256")),
+                Some(format!("{}\n", crate::aircastd::sha256_hex(deb)))
+            );
+        });
+        assert_eq!(
+            read_fat_file(&card, "aircast-extensions/aircast-flightlog.json").as_deref(),
+            Some(r#"{"keep":"30"}"#)
+        );
+        assert_eq!(
+            read_fat_bytes(&card, "aircast-extensions/aircast-broken.deb"),
+            None
+        );
+        assert_eq!(
+            read_fat_bytes(&card, "aircast-update/aircastd.deb").as_deref(),
+            Some(b"aircastd".as_slice())
+        );
+        assert!(!card
+            .as_chunks::<128>()
+            .0
+            .iter()
+            .any(|entries| crate::aircastd::has_lfn_dot_entries(entries)));
+    }
+
+    #[test]
+    fn fight_mode_fails_the_write_when_tailscale_did_not_get_on_the_card() {
+        let write = |fight_mode| {
+            let image = build_image();
+            let mut device = MemDevice::zeroed(image.len());
+            let params = FlashParams {
+                image_len: image.len() as u64,
+                verify: true,
+            };
+            let broken = crate::CardPackage {
+                file: "aircast-tailscale.deb".into(),
+                sha256: "0".repeat(64),
+                ..card_package("fight-mode-tailscale", b"tailscale")
+            };
+            let cfg = ProvisionConfig {
+                fight_mode,
+                extensions: vec![crate::CardExtension {
+                    name: "Tailscale".into(),
+                    packages: vec![broken],
+                    settings: None,
+                }],
+                ..cloud_init_config()
+            };
+            flash(
+                &mut device,
+                &mut Cursor::new(image),
+                &params,
+                &cfg,
+                &mut |_, _, _| {},
+            )
+        };
+        assert!(write(false).is_ok_and(|outcome| outcome.extensions[0].skipped.is_some()));
+        assert!(write(true).is_err_and(|why| why.contains("Fight mode needs Tailscale")));
     }
 
     #[test]
@@ -760,6 +917,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::FirstRun,
         };
         let params = FlashParams {
@@ -801,6 +959,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         };
         let params = FlashParams {
@@ -835,6 +994,7 @@ mod tests {
             restore: Some(bundle.into()),
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         };
         let params = FlashParams {

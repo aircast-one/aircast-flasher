@@ -49,6 +49,8 @@ pub struct Settings {
     pub local_image_path: Option<String>,
     pub board: Option<String>,
     pub background_backups: Option<bool>,
+    pub extensions: Vec<String>,
+    pub extension_settings: flasher_ops::extensions::ExtensionSettings,
 }
 
 const E2E_CONFIG_DIR: &str = "FLASHER_E2E_CONFIG_DIR";
@@ -275,6 +277,12 @@ mod tests {
             local_image_path: Some("/tmp/aircast.img".into()),
             board: Some("orangepi5".into()),
             background_backups: Some(true),
+            extensions: vec!["aircast-flightlog".into()],
+            extension_settings: [(
+                "aircast-modem".into(),
+                [("apn".into(), "internet".into())].into(),
+            )]
+            .into(),
         }
     }
 

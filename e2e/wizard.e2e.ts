@@ -4,7 +4,7 @@ import path from "node:path";
 
 import { browser, $, $$, expect } from "@wdio/globals";
 
-import { FAKE_CLOUD_URL } from "./fake-cloud";
+import { FAKE_CLOUD_URL, startFakeStore } from "./fake-cloud";
 import { e2eConfigDir, settingsFile } from "./settings-file";
 
 const HEADING_TIMEOUT = 30_000;
@@ -206,6 +206,25 @@ async function expectBlocked(button: string, mentions: string) {
   expect(await heading()).toBe(before);
 }
 
+const STEPS_BEFORE_EXTENSIONS = [
+  "Operating system",
+  "Network",
+  "Access",
+  "Storage",
+  "Write",
+];
+
+async function expectSteps(expected: string[]) {
+  const labels = () =>
+    $$('nav[aria-label="Setup steps"] button span:last-child').map((s) =>
+      s.getText(),
+    );
+  await browser
+    .waitUntil(async () => (await labels()).join() === expected.join())
+    .catch(() => undefined);
+  expect(await labels()).toEqual(expected);
+}
+
 async function useNewestRelease() {
   if ((await heading()) !== "Operating system") {
     await backToStep("Operating system");
@@ -213,6 +232,11 @@ async function useNewestRelease() {
   await $('[aria-label="Aircast OS version"]').click();
   await $$('[role="option"]')[0].click();
 }
+
+const offered = () =>
+  $$('button[aria-label^="Add "], button[aria-label^="Remove "]').map((b) =>
+    b.getAttribute("aria-label"),
+  );
 
 async function backToStep(name: string) {
   await $('nav[aria-label="Setup steps"]').$(`button*=${name}`).click();
@@ -224,6 +248,13 @@ async function onAccessStep() {
   await knownGoodNetworkState();
   await $("button=Next").click();
   await waitForHeading("Access");
+}
+
+async function nextToStorage() {
+  await $("button=Next").click();
+  await waitForHeading("Extensions");
+  await $("button=Next").click();
+  await waitForHeading("Storage");
 }
 
 async function knownGoodNetworkState() {
@@ -274,8 +305,15 @@ async function openAdvanced(id = "#access-advanced") {
 }
 
 describe("flasher wizard", () => {
+  const store = startFakeStore();
+
   before(async () => {
+    await store;
     await attachToAppWindow();
+  });
+
+  after(async () => {
+    (await store).close();
   });
 
   it("asks before any diagnostics leave the machine, and only once", async () => {
@@ -306,16 +344,7 @@ describe("flasher wizard", () => {
   });
 
   it("names steps in the sidebar the same way the pages do", async () => {
-    const labels = await $$(
-      'nav[aria-label="Setup steps"] button span:last-child',
-    ).map((s) => s.getText());
-    expect(labels).toEqual([
-      "Operating system",
-      "Network",
-      "Access",
-      "Storage",
-      "Write",
-    ]);
+    await expectSteps(STEPS_BEFORE_EXTENSIONS);
   });
 
   it("asks which board the card is for, and fits the defaults to it", async () => {
@@ -362,6 +391,26 @@ describe("flasher wizard", () => {
     await backToStep("Operating system");
     await pickMaker("Raspberry Pi");
     await expect($('[aria-label="Aircast OS version"]')).toBeDisplayed();
+  });
+
+  it("shows the Extensions step only for Aircast OS v1.1.0 and newer", async () => {
+    const version = $('[aria-label="Aircast OS version"]');
+    const pick = async (index: number, name: string) => {
+      await version.click();
+      await $$('[role="option"]')[index].click();
+      await expect(version).toHaveText(expect.stringContaining(name));
+    };
+    await pick(1, "v1.0.0");
+    await expectSteps(STEPS_BEFORE_EXTENSIONS);
+    await pick(0, "v1.1.0");
+    await expectSteps([
+      "Operating system",
+      "Network",
+      "Access",
+      "Extensions",
+      "Storage",
+      "Write",
+    ]);
   });
 
   it("arrives with a drone name already filled in", async () => {
@@ -490,8 +539,7 @@ describe("flasher wizard", () => {
     await expect($("#control-server-error")).toHaveText(
       expect.stringContaining("Enter your control server URL"),
     );
-    await $("button=Next").click();
-    await waitForHeading("Storage");
+    await nextToStorage();
 
     await backToStep("Access");
     await $("#auth-key").clearValue();
@@ -675,8 +723,7 @@ describe("flasher wizard", () => {
     await openAdvanced();
     await $("button=Password").click();
     await expect($("#device-password")).toHaveValue("");
-    await $("button=Next").click();
-    await waitForHeading("Storage");
+    await nextToStorage();
 
     await backToStep("Access");
     await openAdvanced();
@@ -792,9 +839,7 @@ describe("flasher wizard", () => {
 
   it("shows what will be written before the destructive step", async () => {
     await onAccessStep();
-    await $("button=Next").click();
-
-    await waitForHeading("Storage");
+    await nextToStorage();
     await expect($("h2=What will be written")).toBeDisplayed();
     const rows = $("dl");
     await expect(rows).toHaveText(expect.stringContaining("falcon-01.local"));
@@ -808,7 +853,139 @@ describe("flasher wizard", () => {
     await expectBlocked("Flash SD Card", "Insert an SD card");
   });
 
-  it("offers writing straight to a Rockchip board over USB", async () => {
+  it("puts the picked extensions on the card and remembers them", async () => {
+    await backToStep("Extensions");
+    expect(await offered()).toEqual([
+      "Add Flight log",
+      "Add Ground station",
+      "Add 4G modem",
+      "Add Object detection",
+      "Add Tailscale",
+      "Add Thermal view",
+    ]);
+    await expect($("body")).toHaveText(
+      expect.stringContaining(
+        "9 MB, and the drone needs internet to finish installing it",
+      ),
+    );
+    await $('button[aria-label="Add Flight log"]').click();
+    await $('button[aria-label="Add Ground station"]').click();
+    await $("button=Next").click();
+
+    await waitForHeading("Storage");
+    await expect($("dl")).toHaveText(
+      expect.stringContaining("Flight log, Ground station"),
+    );
+    expect(savedSettings().extensions).toEqual([
+      "aircast-flightlog",
+      "aircast-groundstation",
+    ]);
+
+    await $('button[aria-label="Change Extensions"]').click();
+    await waitForHeading("Extensions");
+    await $('button[aria-label="Remove Flight log"]').click();
+    await $('button[aria-label="Remove Ground station"]').click();
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+    await expect($("dl")).toHaveText(expect.stringContaining("None"));
+  });
+
+  it("finds an extension by what it does, and a problem in a hidden one", async () => {
+    await backToStep("Extensions");
+    const search = $('input[aria-label="Search extensions"]');
+    await $('button[aria-label="Add 4G modem"]').click();
+    await search.setValue("people video");
+    expect(await offered()).toEqual(["Add Object detection"]);
+
+    await $("button=Next").click();
+    await $("button=4G modem: fill in APN").click();
+    await expect($("#aircast-modem-apn")).toBeFocused();
+    await expect(search).toHaveValue("");
+
+    await search.setValue("submarine");
+    await expect($("body")).toHaveText(
+      expect.stringContaining("No extension matches"),
+    );
+    await $("button=Show all").click();
+    await $('button[aria-label="Remove 4G modem"]').click();
+    expect(await offered()).toHaveLength(6);
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+  });
+
+  it("finds a community extension with the store's search and says what it may do", async () => {
+    await backToStep("Extensions");
+    await $('input[aria-label="Search extensions"]').setValue("thremal");
+    await $('button[aria-label="Add Thermal view"]').click();
+    expect(await offered()).toEqual(["Remove Thermal view"]);
+    const page = $("body");
+    await expect(page).toHaveText(expect.stringContaining("Made by Jane Doe"));
+    await expect(page).toHaveText(expect.stringContaining("Use the cameras"));
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+    await expect($("dl")).toHaveText(expect.stringContaining("Thermal view"));
+
+    await $('button[aria-label="Change Extensions"]').click();
+    await waitForHeading("Extensions");
+    await $('button[aria-label="Remove Thermal view"]').click();
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+  });
+
+  it("asks for a picked extension's settings and remembers them", async () => {
+    await backToStep("Extensions");
+    await expect($("#aircast-modem-apn")).not.toBeExisting();
+    await $('button[aria-label="Add 4G modem"]').click();
+    await $("button=Next").click();
+    await expect($('[data-testid="step-problems"]')).toHaveText(
+      expect.stringContaining("4G modem: fill in APN"),
+    );
+    await $("#aircast-modem-apn").setValue("web.magticom.ge");
+    await expect($("#aircast-modem-metered")).toHaveText(
+      expect.stringContaining("Automatic"),
+    );
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+    expect(savedSettings().extensionSettings).toEqual({
+      "aircast-modem": { apn: "web.magticom.ge" },
+    });
+
+    await $('button[aria-label="Change Extensions"]').click();
+    await waitForHeading("Extensions");
+    await expect($("#aircast-modem-apn")).toHaveValue("web.magticom.ge");
+    await $('button[aria-label="Remove 4G modem"]').click();
+    await expect($("#aircast-modem-apn")).not.toBeExisting();
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+  });
+
+  it("brings Tailscale along while remote access has a key", async () => {
+    await onAccessStep();
+    await openRemoteAccess();
+    await $("button=Tailscale").click();
+    await $("#auth-key").setValue("tskey-auth-abc123");
+    await $("button=Next").click();
+    await waitForHeading("Extensions");
+    expect(await offered()).not.toContain("Add Tailscale");
+    expect(await offered()).not.toContain("Remove Tailscale");
+    await expect($("h2*=Tailscale")).toHaveText(
+      expect.stringContaining("Added"),
+    );
+    await expect($("body")).toHaveText(
+      expect.stringContaining("Remote access needs it."),
+    );
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+    await expect($("dl")).toHaveText(expect.stringContaining("Tailscale"));
+    expect(savedSettings().extensions).toEqual([]);
+
+    await onAccessStep();
+    await openRemoteAccess();
+    await $("#auth-key").clearValue();
+    await $('[role="switch"][aria-label="Remote access"]').click();
+  });
+
+  it("offers writing straight to a Rockchip board over USB, with no extensions before v1.1.0", async () => {
     await backToStep("Operating system");
     const boards = $('[aria-label="Board"]');
     await boards.$("button*=Radxa").click();
@@ -819,6 +996,16 @@ describe("flasher wizard", () => {
     await $("button=Next").click();
     await waitForHeading("Network");
     await $("button=Next").click();
+    await waitForHeading("Access");
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+    await expect($('nav[aria-label="Setup steps"]')).not.toHaveText(
+      expect.stringContaining("Extensions"),
+    );
+    await expect($("dl")).not.toHaveText(
+      expect.stringContaining("Extensions"),
+    );
+    await $("button=Back").click();
     await waitForHeading("Access");
     await $("button=Next").click();
     await waitForHeading("Storage");
@@ -877,8 +1064,7 @@ describe("flasher wizard", () => {
 
     await $("button=Next").click();
     await waitForHeading("Access");
-    await $("button=Next").click();
-    await waitForHeading("Storage");
+    await nextToStorage();
     await expect($("dl")).toHaveText(expect.stringContaining("same drone"));
     expect(JSON.stringify(savedSettings())).not.toContain(BACKUP_ID);
 
@@ -982,8 +1168,7 @@ describe("flasher wizard", () => {
     await $('[role="switch"][aria-label="Disk encryption"]').click();
     await openAdvanced();
     await $("button=Off").click();
-    await $("button=Next").click();
-    await waitForHeading("Storage");
+    await nextToStorage();
     const rows = $("dl");
     await expect(rows).toHaveText(
       expect.stringContaining("Rejoins your tailnet as falcon · no key needed"),
@@ -1068,8 +1253,7 @@ describe("flasher wizard", () => {
 
   it("sends you back to the step that owns a setting you want to change", async () => {
     await onAccessStep();
-    await $("button=Next").click();
-    await waitForHeading("Storage");
+    await nextToStorage();
 
     await $('button[aria-label="Change Image"]').click();
     await waitForHeading("Operating system");

@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 const DEFAULT_API: &str = "https://api.aircast.one";
 pub const SIGNED_OUT: &str = "Signed out of Aircast Cloud — sign in again.";
 
-fn api_base() -> String {
+pub(crate) fn api_base() -> String {
     std::env::var("AIRCAST_API_URL")
         .ok()
         .map(|v| v.trim().trim_end_matches('/').to_string())

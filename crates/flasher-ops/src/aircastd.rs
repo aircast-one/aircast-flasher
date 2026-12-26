@@ -7,12 +7,16 @@ use super::http;
 
 const APT: &str = "https://apt.aircast.one/aircastd";
 
-pub async fn newest(image: &str) -> Result<Option<AircastdPackage>, String> {
-    let Some(channel) = channel(image) else {
-        return Ok(None);
-    };
+fn apt() -> String {
+    std::env::var("AIRCAST_APT_URL").unwrap_or_else(|_| APT.to_string())
+}
+
+pub(crate) async fn index(channel: &str) -> Result<String, String> {
     let response = http()
-        .get(format!("{APT}/dists/{channel}/main/binary-arm64/Packages"))
+        .get(format!(
+            "{}/dists/{channel}/main/binary-arm64/Packages",
+            apt()
+        ))
         .send()
         .await
         .map_err(|_| "couldn't reach apt.aircast.one".to_string())?;
@@ -22,11 +26,17 @@ pub async fn newest(image: &str) -> Result<Option<AircastdPackage>, String> {
             response.status().as_u16()
         ));
     }
-    let index = response
+    response
         .text()
         .await
-        .map_err(|_| format!("couldn't read the {channel} aircastd index"))?;
-    flasher_core::aircastd::newest(&index)
+        .map_err(|_| format!("couldn't read the {channel} aircastd index"))
+}
+
+pub async fn newest(image: &str) -> Result<Option<AircastdPackage>, String> {
+    let Some(channel) = channel(image) else {
+        return Ok(None);
+    };
+    flasher_core::aircastd::newest(&index(channel).await?, image)
         .map(Some)
         .ok_or_else(|| format!("apt.aircast.one has no arm64 aircastd in {channel}"))
 }
@@ -47,7 +57,7 @@ pub async fn prepare(image: &str) -> Result<AircastdUpdate, AircastdOutcome> {
     let dir = crate::paths::cache_dir()
         .map_err(AircastdOutcome::Skipped)?
         .join("aircastd");
-    let deb = fetch(&dir, &package)
+    let deb = fetch(&dir, "aircastd", &package)
         .await
         .map_err(AircastdOutcome::Skipped)?;
     Ok(AircastdUpdate {
@@ -57,18 +67,39 @@ pub async fn prepare(image: &str) -> Result<AircastdUpdate, AircastdOutcome> {
     })
 }
 
-async fn fetch(dir: &Path, package: &AircastdPackage) -> Result<PathBuf, String> {
+pub(crate) async fn fetch(
+    dir: &Path,
+    name: &str,
+    package: &AircastdPackage,
+) -> Result<PathBuf, String> {
+    fetch_from(
+        &format!("{}/{}", apt(), package.filename),
+        "deb",
+        dir,
+        name,
+        package,
+    )
+    .await
+}
+
+pub(crate) async fn fetch_from(
+    url: &str,
+    kind: &str,
+    dir: &Path,
+    name: &str,
+    package: &AircastdPackage,
+) -> Result<PathBuf, String> {
     let deb = dir.join(format!(
-        "aircastd_{}_{}.deb",
+        "{name}_{}_{}.{kind}",
         package.version,
         &package.sha256[..16]
     ));
     if deb.is_file() {
         return Ok(deb);
     }
-    let failed = || format!("couldn't download aircastd {}", package.version);
+    let failed = || format!("couldn't download {name} {}", package.version);
     let bytes = http()
-        .get(format!("{APT}/{}", package.filename))
+        .get(url)
         .send()
         .await
         .and_then(reqwest::Response::error_for_status)
@@ -78,7 +109,7 @@ async fn fetch(dir: &Path, package: &AircastdPackage) -> Result<PathBuf, String>
         .map_err(|_| failed())?;
     if sha256_hex(&bytes) != package.sha256 {
         return Err(format!(
-            "the aircastd {} download didn't match its checksum",
+            "the {name} {} download didn't match its checksum",
             package.version
         ));
     }
@@ -86,13 +117,19 @@ async fn fetch(dir: &Path, package: &AircastdPackage) -> Result<PathBuf, String>
     std::fs::create_dir_all(dir)
         .and_then(|()| std::fs::write(&part, &bytes))
         .and_then(|()| std::fs::rename(&part, &deb))
-        .map_err(|e| format!("couldn't keep the aircastd download ({e})"))?;
+        .map_err(|e| format!("couldn't keep the {name} download ({e})"))?;
     std::fs::read_dir(dir)
         .into_iter()
         .flatten()
         .flatten()
         .map(|entry| entry.path())
-        .filter(|path| path != &deb && path.extension().is_some_and(|ext| ext == "deb"))
+        .filter(|path| {
+            path != &deb
+                && path.file_name().is_some_and(|file| {
+                    let file = file.to_string_lossy();
+                    file.starts_with(&format!("{name}_")) && file.ends_with(&format!(".{kind}"))
+                })
+        })
         .for_each(|path| {
             let _ = std::fs::remove_file(path);
         });
@@ -123,7 +160,7 @@ mod tests {
         let cached = dir.join("aircastd_v0.4.6-rc.19_6585a7b573951977.deb");
         std::fs::write(&cached, b"deb").unwrap();
 
-        assert_eq!(fetch(&dir, &package).await, Ok(cached));
+        assert_eq!(fetch(&dir, "aircastd", &package).await, Ok(cached));
         let _ = std::fs::remove_dir_all(&dir);
     }
 }

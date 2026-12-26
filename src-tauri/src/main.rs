@@ -54,6 +54,8 @@ async fn main() {
             flasher::download_image,
             flasher::prepare_image,
             flasher::prepare_aircastd,
+            flasher::list_extensions,
+            flasher::search_extensions,
             flasher::flash_image,
             flasher::fetch_tang_adv,
             flasher::save_recovery_file,

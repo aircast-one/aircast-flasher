@@ -2,6 +2,7 @@ import type {
   AccessConfig,
   DownloadProgress,
   EncryptionConfig,
+  ExtensionSettings,
   FlashProgress,
   Release,
   RestoreChoice,
@@ -13,14 +14,15 @@ export type SourceKind = "aircast" | "local";
 
 export type FleetView = "devices" | "cloud";
 
-export type WizardStep = 1 | 2 | 3 | 4 | 5;
+export type WizardStep = 1 | 2 | 3 | 4 | 5 | 6;
 
 export const STEP = {
   os: 1,
   network: 2,
   access: 3,
-  storage: 4,
-  write: 5,
+  extensions: 4,
+  storage: 5,
+  write: 6,
 } as const satisfies Record<string, WizardStep>;
 
 export type FlashProgressState =
@@ -44,6 +46,8 @@ export interface FlashVars {
   fightMode: boolean;
   restore: RestoreChoice | null;
   cloudAccount: string | null;
+  extensions: string[];
+  extensionSettings: ExtensionSettings;
 }
 
 export interface RestoreDraft {
