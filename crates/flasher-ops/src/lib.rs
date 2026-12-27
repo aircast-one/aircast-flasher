@@ -5,6 +5,7 @@ pub mod cloud;
 pub mod devices;
 pub mod download;
 pub mod extensions;
+pub mod fastboot;
 pub mod flash;
 pub mod helper;
 #[cfg(target_os = "macos")]

@@ -1,18 +1,22 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { devicePage, setupUrl, tailnetDevice } from "./device-address.ts";
+import { devicePage, setupUrl, sshCommand, tailnetDevice } from "./device-address.ts";
 
 const peer = { hostName: "falcon", dnsName: "falcon.tail1234.ts.net.", os: "linux", online: true, ip: "100.64.0.9", sameTailnet: true };
 
-test("continuing setup opens the device's own setup wizard", () => {
-  assert.equal(setupUrl("http://falcon.local"), "http://falcon.local/fly/#device=%2Fsetup");
-  assert.equal(setupUrl("http://10.42.0.1/"), "http://10.42.0.1/fly/#device=%2Fsetup");
+test("continuing setup opens the device's own setup wizard, with or without a ground station on it", () => {
+  assert.equal(setupUrl("http://falcon.local"), "http://falcon.local/setup");
+  assert.equal(setupUrl("http://10.42.0.1/"), "http://10.42.0.1/setup");
+});
+
+test("the shell command logs in as pi at the address the screen found", () => {
+  assert.equal(sshCommand("openstick.local"), "ssh pi@openstick.local");
 });
 
 test("a device page opens on the drone the screen found", () => {
-  assert.equal(devicePage("http://falcon.tail1234.ts.net", "/streaming"), "http://falcon.tail1234.ts.net/fly/#device=%2Fstreaming");
-  assert.equal(devicePage("http://falcon.local/", "/settings/device"), "http://falcon.local/fly/#device=%2Fsettings%2Fdevice");
+  assert.equal(devicePage("http://falcon.tail1234.ts.net", "/streaming"), "http://falcon.tail1234.ts.net/streaming");
+  assert.equal(devicePage("http://falcon.local/", "/extensions"), "http://falcon.local/extensions");
 });
 
 test("a drone found on the tailnet is reached by its tailnet name, not an IP", () => {

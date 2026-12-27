@@ -340,6 +340,35 @@ fn gpt_fat_partition_extent(first_block: &[u8]) -> Result<(u64, u64), String> {
     extent
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImagePartition {
+    pub name: String,
+    pub offset: u64,
+    pub len: u64,
+    pub fat: bool,
+}
+
+pub fn image_partitions(image: &mut (impl Read + Seek)) -> Result<Vec<ImagePartition>, String> {
+    image
+        .seek(SeekFrom::Start(0))
+        .map_err(|e| ioerr("seek to image start", e))?;
+    let mut first_block = vec![0u8; BLOCK];
+    let first_len = read_full(image, &mut first_block).map_err(|e| ioerr("read image", e))?;
+    first_block.truncate(first_len);
+    let gpt = gptman::GPT::read_from(&mut Cursor::new(&first_block), SECTOR)
+        .map_err(|e| format!("parse GPT: {e}"))?;
+    Ok(gpt
+        .iter()
+        .filter(|(_, part)| part.is_used())
+        .map(|(_, part)| ImagePartition {
+            name: part.partition_name.as_str().to_string(),
+            offset: part.starting_lba * SECTOR,
+            len: (part.ending_lba - part.starting_lba + 1) * SECTOR,
+            fat: FAT_GPT_TYPES.contains(&part.partition_type_guid),
+        })
+        .collect())
+}
+
 fn is_fat(sys: u8) -> bool {
     matches!(sys, 0x01 | 0x04 | 0x06 | 0x0b | 0x0c | 0x0e)
 }
@@ -489,6 +518,27 @@ mod tests {
         };
         gptman::GPT::write_protective_mbr_into(&mut cursor, SECTOR).expect("protective MBR");
         gpt.write_into(&mut cursor).expect("write GPT");
+    }
+
+    #[test]
+    fn a_gpt_image_lists_its_partitions_by_name() {
+        let mut image = vec![0u8; IMAGE_SECTORS as usize * SECTOR as usize];
+        gpt_table(&mut image);
+        assert_eq!(
+            image_partitions(&mut Cursor::new(image)),
+            Ok(vec![ImagePartition {
+                name: "bootfs".to_string(),
+                offset: u64::from(PART_START_SECTOR) * SECTOR,
+                len: u64::from(FAT_SECTORS) * SECTOR,
+                fat: true,
+            }])
+        );
+        assert!(image_partitions(&mut Cursor::new(vec![
+            0u8;
+            IMAGE_SECTORS as usize
+                * SECTOR as usize
+        ]))
+        .is_err());
     }
 
     fn build_image() -> Vec<u8> {

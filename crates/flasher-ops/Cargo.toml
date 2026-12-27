@@ -33,6 +33,8 @@ futures = "0.3"
 simple-dns = "0.13"
 if-addrs = "0.15"
 socket2 = { version = "0.6", features = ["all"] }
+fastboot-protocol = "0.4"
+android-sparse-image = "0.2"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

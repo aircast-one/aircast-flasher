@@ -8,7 +8,9 @@ export type FoundDevice = {
 };
 
 export const devicePage = (deviceUrl: string, page: string): string =>
-  `${deviceUrl.replace(/\/+$/, "")}/fly/#device=${encodeURIComponent(page)}`;
+  `${deviceUrl.replace(/\/+$/, "")}${page}`;
+
+export const sshCommand = (address: string): string => `ssh pi@${address}`;
 
 export const setupUrl = (deviceUrl: string): string =>
   devicePage(deviceUrl, "/setup");

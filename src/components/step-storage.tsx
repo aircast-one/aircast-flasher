@@ -14,7 +14,14 @@ import { FromBackup } from "@/components/setting-card";
 import { cn } from "@/lib/utils";
 import type { SummaryItem } from "@/components/wizard-summary";
 import { STEP, type WizardStep } from "@/components/wizard-types";
-import { fitsBoard, isUsbTarget, usbFamily } from "@/components/usb-target";
+import {
+  connectHint,
+  fitsBoard,
+  flashingModeSteps,
+  isUsbTarget,
+  onlyOverUsb,
+  usbFamily,
+} from "@/components/usb-target";
 import type { BlockDevice, Board } from "@/types";
 
 export type { SummaryItem };
@@ -30,18 +37,15 @@ function FlashingModeSteps({
     <div className="flex flex-col gap-3 rounded-xl border border-border p-4">
       <h2 className="text-sm font-medium">
         {running
-          ? `Your ${board.maker} board is connected, but it's running its own system`
-          : "No SD card? Write straight to the board over USB"}
+          ? `Your ${board.name} is connected, but it's running its own system`
+          : onlyOverUsb(board)
+            ? `Put the ${board.name} in flashing mode`
+            : "No SD card? Write straight to the board over USB"}
       </h2>
       <ol className="list-decimal space-y-1 pl-5 text-sm text-muted-foreground">
-        <li>Unplug the {board.name} from this computer.</li>
-        <li>
-          Hold its BOOT button (some boards label it MASKROM or RECOVERY).
-        </li>
-        <li>
-          While holding it, plug the board&apos;s USB OTG port (USB-C on most
-          boards) into this computer, then let go after 2 seconds.
-        </li>
+        {flashingModeSteps(board).map((step) => (
+          <li key={step}>{step}</li>
+        ))}
       </ol>
       <p className="flex items-center gap-2 text-sm text-muted-foreground">
         <LoaderCircle className="size-4 animate-spin" />
@@ -114,12 +118,17 @@ export function StepStorage({
       heading="Storage"
       description={
         usbCapable
-          ? "Insert an SD card, or connect the board in flashing mode. It shows up here on its own. Check the settings below, then write."
+          ? onlyOverUsb(board)
+            ? `${connectHint(board)}. It shows up here on its own. Check the settings below, then write.`
+            : "Insert an SD card, or connect the board in flashing mode. It shows up here on its own. Check the settings below, then write."
           : "Insert your SD card and it'll show up here on its own. Check the settings below, then write."
       }
       back={{ onClick: onBack }}
       next={{
-        label: writesBoard ? `Write to ${boardName}` : "Flash SD Card",
+        label:
+          writesBoard || onlyOverUsb(board)
+            ? `Write to ${boardName}`
+            : "Flash SD Card",
         onClick: onFlash,
         problems,
       }}
@@ -132,7 +141,9 @@ export function StepStorage({
               {devicesLoading
                 ? "Scanning for storage devices…"
                 : usbCapable
-                  ? "Insert an SD card, or connect the board in flashing mode, and it'll show up here."
+                  ? onlyOverUsb(board)
+                    ? `${connectHint(board)}, and it'll show up here.`
+                    : "Insert an SD card, or connect the board in flashing mode, and it'll show up here."
                   : "Insert an SD card and it'll show up here."}
             </p>
           </div>
@@ -154,6 +165,11 @@ export function StepStorage({
                   <span className="text-xs text-destructive">
                     This is a {d.name.split(" ")[0]} board; the image is for the{" "}
                     {boardName}
+                  </span>
+                ) : null}
+                {!isUsbTarget(d.path) && onlyOverUsb(board) ? (
+                  <span className="text-xs text-destructive">
+                    The {boardName} has no card slot; it is written over USB
                   </span>
                 ) : null}
                 {tooSmall(d) ? (

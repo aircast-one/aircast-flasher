@@ -68,6 +68,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "android-sparse-image"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e1ec303975a4aaa51d02f3f90bc2add1c962e360f5c6dcf07cb56c05219ce1c4"
+dependencies = [
+ "bytes",
+ "log",
+ "strum",
+ "thiserror 2.0.18",
+]
+
+[[package]]
 name = "android_system_properties"
 version = "0.1.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1386,6 +1398,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "fastboot-protocol"
+version = "0.4.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ac7d823da9a25dd1895dc2579d67d4758cf9d2f78ea86bdd82df524911775328"
+dependencies = [
+ "bytes",
+ "futures",
+ "nusb",
+ "thiserror 2.0.18",
+ "tracing",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.4.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1479,10 +1504,12 @@ dependencies = [
 name = "flasher-ops"
 version = "0.3.14"
 dependencies = [
+ "android-sparse-image",
  "base64 0.22.1",
  "byte-unit",
  "chrono",
  "dirs 6.0.0",
+ "fastboot-protocol",
  "flasher-core",
  "flate2",
  "futures",

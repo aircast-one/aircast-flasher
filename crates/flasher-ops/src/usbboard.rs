@@ -21,7 +21,7 @@ const POLL: Duration = Duration::from_millis(250);
 const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 const UNRESPONSIVE: &str = "The board stopped responding over USB. Unplug it, hold its BOOT button while plugging it back in, and try again";
 const TARGET_PREFIX: &str = "usb:";
-const BOARD_MAKERS: &[&str] = &["radxa", "orange", "xunlong", "rockchip"];
+const BOARD_MAKERS: &[&str] = &["radxa", "orange", "xunlong", "rockchip", "msm8916"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Family {

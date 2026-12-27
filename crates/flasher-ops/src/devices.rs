@@ -5,8 +5,11 @@ pub async fn list_block_devices() -> Result<Vec<BlockDevice>, String> {
         return Ok(Vec::new());
     }
     let cards = list_cards().await?;
-    let boards = super::usbboard::flashing_boards().await;
-    Ok(cards.into_iter().chain(boards).collect())
+    let (boards, fastboot) = tokio::join!(
+        super::usbboard::flashing_boards(),
+        super::fastboot::boards()
+    );
+    Ok(cards.into_iter().chain(boards).chain(fastboot).collect())
 }
 
 async fn list_cards() -> Result<Vec<BlockDevice>, String> {
