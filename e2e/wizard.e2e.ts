@@ -238,6 +238,18 @@ const offered = () =>
     b.getAttribute("aria-label"),
   );
 
+async function saveShot(name: string) {
+  const dir = process.env.FLASHER_E2E_SHOTS;
+  if (!dir) return;
+  await browser.execute(() =>
+    document
+      .getAnimations()
+      .filter((animation) => animation instanceof CSSTransition)
+      .forEach((animation) => animation.finish()),
+  );
+  await browser.saveScreenshot(path.join(dir, `${name}.png`));
+}
+
 async function backToStep(name: string) {
   await $('nav[aria-label="Setup steps"]').$(`button*=${name}`).click();
   await waitForHeading(name);
@@ -1179,6 +1191,43 @@ describe("flasher wizard", () => {
       "Flash SD Card",
       "Insert an SD card or connect the board in flashing mode",
     );
+
+    await backToStep("Operating system");
+    await boards.$("button*=Raspberry Pi").click();
+    await expect($('[aria-label="Aircast OS version"]')).toBeDisplayed();
+  });
+
+  it("writes a stick with no card slot only over USB, and says how to get it there", async () => {
+    await backToStep("Operating system");
+    const boards = $('[aria-label="Board"]');
+    await boards.$("button*=OpenStick").click();
+    await expect(boards.$("button*=OpenStick")).toHaveAttribute(
+      "aria-pressed",
+      "true",
+    );
+    await expect(
+      $('[aria-label="Model"] [data-board="openstick-uz801"] img'),
+    ).toBeDisplayed();
+    await expect($("button*=Aircast OS for OpenStick UZ801")).toHaveText(
+      expect.stringContaining(".img.xz"),
+    );
+    await saveShot("openstick-board");
+    await onAccessStep();
+    await $("button=Next").click();
+    await waitForHeading("Storage");
+
+    await expect(
+      $("h2*=Put the OpenStick UZ801 in flashing mode"),
+    ).toBeDisplayed();
+    await expect($("li*=Hold the button next to its SIM slot")).toBeDisplayed();
+    await expect($("main")).not.toHaveText(
+      expect.stringContaining("Insert an SD card"),
+    );
+    await expectBlocked(
+      "Write to OpenStick UZ801",
+      "Connect the OpenStick UZ801 in flashing mode",
+    );
+    await saveShot("openstick-storage");
 
     await backToStep("Operating system");
     await boards.$("button*=Raspberry Pi").click();

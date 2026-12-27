@@ -84,7 +84,10 @@ const INDEX = [
 const REAL_DOWNLOADS = "https://downloads.aircast.one";
 
 async function releases(path: string): Promise<string> {
-  const catalog = await (await fetch(`${REAL_DOWNLOADS}${path}`)).json();
+  const source = path.startsWith("/openstick-uz801/")
+    ? "/rock-5b/releases.json"
+    : path;
+  const catalog = await (await fetch(`${REAL_DOWNLOADS}${source}`)).json();
   const [newest] = catalog.releases;
   return JSON.stringify(
     path.startsWith("/lite/")

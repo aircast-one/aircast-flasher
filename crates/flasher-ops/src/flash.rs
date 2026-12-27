@@ -1,5 +1,6 @@
 use super::check_available_space;
 use super::devices::list_block_devices;
+use super::fastboot;
 use super::fits_on_card;
 #[cfg(target_os = "windows")]
 use super::hidden_command;
@@ -249,8 +250,13 @@ async fn flash_usb(
     trace: &mut FlashTrace,
 ) -> Result<Option<CardOutcome>, String> {
     validate_fight_access(config)?;
-    let family = usbboard::family_of_target(target)
-        .ok_or_else(|| format!("{target} is not a board this Flasher can write over USB"))?;
+    let family =
+        match fastboot::is_target(target) {
+            true => None,
+            false => Some(usbboard::family_of_target(target).ok_or_else(|| {
+                format!("{target} is not a board this Flasher can write over USB")
+            })?),
+        };
     let src_path = validate_image_file(std::path::Path::new(image_path))?;
     let lower = src_path.to_string_lossy().to_ascii_lowercase();
     trace.compressed = lower.ends_with(".xz") || lower.ends_with(".gz");
@@ -279,14 +285,89 @@ async fn flash_usb(
             stage: "customize",
             bytes: 0,
         });
-        let aircastd = customize_file(&write_path, config).await?;
-        write_usb(family, &write_path, cancel, events, trace)
-            .await
-            .map(|()| aircastd)
+        match family {
+            Some(family) => {
+                let written = customize_file(&write_path, config).await?;
+                write_usb(family, &write_path, cancel, events, trace)
+                    .await
+                    .map(|()| written)
+            }
+            None => {
+                let parts = fastboot_parts(&write_path).await?;
+                let written = match parts.iter().any(|part| part.fat) {
+                    true => customize_file(&write_path, config).await?,
+                    false => without_settings(config)?,
+                };
+                write_fastboot(&write_path, &parts, cancel, events, trace)
+                    .await
+                    .map(|()| written)
+            }
+        }
     }
     .await;
     let _ = std::fs::remove_file(&write_path);
     result
+}
+
+const NO_SETTINGS: &str = "this board's image has nowhere to put it";
+
+fn without_settings(config: &ProvisionConfig) -> Result<Option<CardOutcome>, String> {
+    let asked = !config.is_empty()
+        || !flasher_core::provision::boot_markers(config).is_empty()
+        || !config.extensions.is_empty();
+    match asked {
+        true => Err("This board's image has nowhere to put settings, so Flasher can't add a hostname, Wi-Fi, access or extensions to it. Flash it without them and set the board up from its own page".to_string()),
+        false => Ok(Some(CardOutcome {
+            aircastd: config
+                .aircastd
+                .as_ref()
+                .map(|_| AircastdOutcome::Skipped(NO_SETTINGS.to_string())),
+            extensions: Vec::new(),
+        })),
+    }
+}
+
+async fn fastboot_parts(
+    image: &std::path::Path,
+) -> Result<Vec<flasher_core::ImagePartition>, String> {
+    let image = image.to_path_buf();
+    tokio::task::spawn_blocking(move || {
+        let mut file =
+            std::fs::File::open(&image).map_err(|e| format!("Failed to open the image: {e}"))?;
+        flasher_core::image_partitions(&mut file).and_then(fastboot::flashable)
+    })
+    .await
+    .map_err(|e| format!("Reading the image's partitions failed: {e}"))?
+}
+
+async fn write_fastboot(
+    image: &std::path::Path,
+    parts: &[flasher_core::ImagePartition],
+    cancel: Arc<AtomicBool>,
+    events: FlashEvents,
+    trace: &mut FlashTrace,
+) -> Result<(), String> {
+    trace.image_bytes = parts.iter().map(|part| part.len).sum();
+    events(FlashEvent::Stage {
+        stage: "device",
+        bytes: 0,
+    });
+    let mut speed = FlashSpeed::default();
+    fastboot::write(image, parts, cancel, &mut |done, total| {
+        let percent = match total {
+            0 => 0.0,
+            _ => done as f64 / total as f64 * 100.0,
+        };
+        progress(
+            &events,
+            FlashPhase::Writing,
+            done,
+            total,
+            percent,
+            speed.sample(FlashPhase::Writing, done),
+        );
+    })
+    .await
 }
 
 async fn customize_file(

@@ -152,7 +152,7 @@ export function StepAccess({
           icon={<SquareTerminal />}
           title="SSH login"
           fromBackup={marks.ssh}
-          description="Log in to the drone's shell"
+          description="Log in to the drone's shell as the user pi"
           action={
             <SshModePicker value={access.sshMode} onChange={access.onSshMode} />
           }

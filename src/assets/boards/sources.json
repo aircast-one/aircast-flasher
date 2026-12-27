@@ -35,6 +35,10 @@
     "page": "https://docs.banana-pi.org/en/BPI-R2_Pro/Photo_BPI-R2_Pro",
     "image": "https://docs.banana-pi.org/bpi-r2pro/banana_pi_bpi-r2_pro_1.jpg"
   },
+  "openstick-uz801": {
+    "page": "Seller product photo supplied by the maintainer",
+    "image": ""
+  },
   "orangepi3b": {
     "page": "http://www.orangepi.org/html/hardWare/computerAndMicrocontrollers/details/Orange-Pi-3B.html",
     "image": "http://www.orangepi.org/img/pi3b/0719-pi3b-28.png"

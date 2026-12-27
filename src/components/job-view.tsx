@@ -261,6 +261,7 @@ export function JobView({
   noWifi,
   remoteEnrolled,
   fightMode,
+  ssh,
   restore,
   retire,
   encryption,
@@ -285,6 +286,7 @@ export function JobView({
   noWifi: boolean;
   remoteEnrolled: boolean;
   fightMode: boolean;
+  ssh: boolean;
   restore: RestoredCard | null;
   retire: { hostnames: string[]; keep: string } | null;
   encryption: EncryptionConfig | null;
@@ -339,6 +341,7 @@ export function JobView({
           usb={usb}
           remoteEnrolled={remoteEnrolled}
           fightMode={fightMode}
+          ssh={ssh}
           restore={restore}
           cloud={cloud}
           notShowingUp={

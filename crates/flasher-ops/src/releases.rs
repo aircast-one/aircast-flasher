@@ -270,6 +270,14 @@ pub const BOARDS: &[Board] = &[
         true,
         "bananapim64",
     ),
+    armbian(
+        "openstick-uz801",
+        "OpenStick UZ801",
+        "OpenStick",
+        "Qualcomm MSM8916 LTE stick",
+        true,
+        "openstick-uz801",
+    ),
 ];
 
 pub fn board(id: Option<&str>) -> Result<&'static Board, String> {

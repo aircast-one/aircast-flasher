@@ -118,13 +118,13 @@ function CloudStep({
     >
       <span className="text-xs text-muted-foreground">
         {cloud === null ? null : `Linking it while writing failed: ${cloud.error}. `}
-        Do it from{" "}
+        Add the Aircast Cloud extension on{" "}
         {found !== null ? (
-          <DevicePageLink found={found} page="/settings/device">
-            the device page
+          <DevicePageLink found={found} page="/extensions">
+            its Extensions page
           </DevicePageLink>
         ) : (
-          "the device page, once it's online"
+          "its Extensions page, once it's online"
         )}
         .
       </span>
@@ -146,6 +146,7 @@ export function SetupSteps({
   usb,
   remoteEnrolled,
   fightMode,
+  ssh,
   restore,
   cloud,
   notShowingUp,
@@ -154,6 +155,7 @@ export function SetupSteps({
   usb: boolean;
   remoteEnrolled: boolean;
   fightMode: boolean;
+  ssh: boolean;
   restore: RestoredCard | null;
   cloud: CloudOutcome;
   notShowingUp: React.ReactNode;
@@ -186,7 +188,7 @@ export function SetupSteps({
         title={found !== null ? `${name} is online` : `Looking for ${name}…`}
       >
         {found !== null ? (
-          <DeviceOnline found={found} />
+          <DeviceOnline found={found} ssh={ssh} />
         ) : (
           <>
             <DeviceWaiting

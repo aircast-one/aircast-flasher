@@ -171,7 +171,8 @@ export function StepImage({
               </div>
             ) : null}
           </div>
-          {models.length > 1 ? (
+          {models.length > 1 ||
+          (maker !== null && betaMakers.includes(maker)) ? (
             <div
               role="group"
               aria-label="Model"

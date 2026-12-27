@@ -24,6 +24,7 @@ import { useLocalTailscale } from "@/lib/use-local-tailscale";
 import {
   type FoundDevice,
   setupUrl,
+  sshCommand,
   tailnetDevice,
 } from "@/components/device-address";
 import type { LocalTailscale, TailnetPeer } from "@/types";
@@ -364,10 +365,17 @@ export function useFoundDevice(
   return { found, rounds };
 }
 
-export function DeviceOnline({ found }: { found: FoundDevice }) {
+export function DeviceOnline({
+  found,
+  ssh,
+}: {
+  found: FoundDevice;
+  ssh: boolean;
+}) {
   return (
     <div className="flex flex-col gap-1">
       <CopyableAddress address={found.address} />
+      {ssh ? <CopyableAddress address={sshCommand(found.address)} /> : null}
       {found.note === "" ? null : (
         <span className="text-xs text-muted-foreground">{found.note}</span>
       )}

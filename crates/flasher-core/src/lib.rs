@@ -15,7 +15,8 @@ pub mod win;
 pub use aircastd::{AircastdOutcome, AircastdPackage, AircastdUpdate};
 pub use device::AlignedDevice;
 pub use engine::{
-    customize_image, flash, BlockDevice, CardOutcome, FlashParams, FlashStage, BLOCK,
+    customize_image, flash, image_partitions, BlockDevice, CardOutcome, FlashParams, FlashStage,
+    ImagePartition, BLOCK,
 };
 pub use extensions::{CardExtension, CardFile, CardPackage, ExtensionOffer, ExtensionOutcome};
 

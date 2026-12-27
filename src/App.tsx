@@ -48,7 +48,7 @@ import type {
 import { errorMessage } from "@/lib/format";
 import { defaultHostname } from "@/components/default-hostname";
 import { nextFreeHostname } from "@/components/next-hostname";
-import { fitsBoard, isUsbTarget, usbFamily } from "@/components/usb-target";
+import { connectHint, fitsBoard, isUsbTarget } from "@/components/usb-target";
 import { randomHex } from "@/lib/random-id";
 import { buildSummary } from "@/components/wizard-summary";
 import {
@@ -727,9 +727,7 @@ function App() {
             message:
               targets.length > 0
                 ? "Pick where to write"
-                : usbFamily(board) !== null
-                  ? "Insert an SD card or connect the board in flashing mode"
-                  : "Insert an SD card",
+                : connectHint(board),
           },
         ]
       : []),
@@ -1249,6 +1247,7 @@ function App() {
               noWifi={noWifi}
               remoteEnrolled={remoteEnrolled}
               fightMode={fighting}
+              ssh={sshMode !== "disabled"}
               restore={writtenRestore}
               retire={
                 writtenBackup !== null &&
