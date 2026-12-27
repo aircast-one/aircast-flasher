@@ -312,8 +312,8 @@ Every command takes `--json`.
 | `--cloud-unlock` | Also unlock through Aircast Cloud (needs `cloud login`) |
 | `--recovery-file PATH` | Where the recovery key is saved; must not exist yet |
 | `--fight` | No-trace mode: no logs on the drone, tailnet-only |
-| `--extension ID` | An extension the drone installs on first boot, from `extensions`. Repeat for more |
-| `--set ID.FIELD=VALUE` | A setting for a picked extension, like `aircast-modem.apn=internet`. Repeat for more |
+| `--extension ID` | An extension the drone installs on first boot, like `@aircast/modem`, from `extensions`. Repeat for more. PowerShell needs quotes around it: `'@aircast/modem'` |
+| `--set ID.FIELD=VALUE` | A setting for a picked extension, like `@aircast/modem.apn=internet`. Repeat for more |
 | `--restore ID` + `--same-drone` or `--new-drone` | Put a saved backup on the card. Same drone: it comes back as the same aircraft, hostname defaults to the backup's. New drone: copy the setup, new identity. The backup's no-trace mode, password login, encryption servers and control server apply unless given here, and each one taken is printed as `From the backup: …` |
 | `--yes` | Erase without the prompt |
 

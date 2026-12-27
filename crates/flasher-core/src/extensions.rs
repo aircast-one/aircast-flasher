@@ -6,7 +6,9 @@ use crate::aircastd::write_to_card;
 use crate::apt::Deb;
 use crate::engine::BlockDevice;
 
-pub const REMOTE_ACCESS: &str = "aircast-tailscale";
+pub const REMOTE_ACCESS: &str = "@aircast/tailscale";
+const REMOTE_ACCESS_PACKAGE: &str = "aircast-tailscale";
+const OURS: &str = "aircast";
 
 const CARD_DIR: &str = "aircast-extensions";
 const CARD_SUPPORT: &str = "aircast-card-extensions";
@@ -17,6 +19,8 @@ pub(crate) const ON_EVERY_IMAGE: [&str; 5] =
 #[serde(rename_all = "camelCase")]
 pub struct ExtensionOffer {
     pub id: String,
+    #[serde(skip)]
+    pub package: String,
     pub name: String,
     pub summary: String,
     pub category: String,
@@ -94,6 +98,29 @@ struct Manifest {
     setup: Vec<SetupField>,
 }
 
+pub fn community_package(id: &str) -> Option<String> {
+    let (owner, name) = id.strip_prefix('@')?.split_once('/')?;
+    (owner != OURS && is_name(owner) && is_name(name)).then(|| format!("ext-{owner}.{name}"))
+}
+
+fn public_name(package: &str) -> Option<String> {
+    let (owner, name) = match package.strip_prefix("ext-") {
+        Some(community) => community.split_once('.')?,
+        None => (OURS, package.strip_prefix("aircast-")?),
+    };
+    Some(format!("@{owner}/{name}"))
+}
+
+fn is_name(part: &str) -> bool {
+    part.starts_with(|c: char| c.is_ascii_lowercase())
+        && part.split('-').all(|word| {
+            !word.is_empty()
+                && word
+                    .bytes()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
+        })
+}
+
 pub fn offers(index: &str) -> Option<Vec<ExtensionOffer>> {
     let debs = crate::apt::newest(index, |_| true);
     debs.iter()
@@ -115,7 +142,8 @@ fn offer(deb: &Deb, debs: &[Deb]) -> Option<ExtensionOffer> {
         .collect();
     let carried = [vec![deb.clone()], companions].concat();
     Some(ExtensionOffer {
-        id: deb.name.clone(),
+        id: public_name(&deb.name)?,
+        package: deb.name.clone(),
         name: manifest.name,
         summary: manifest.summary,
         category: manifest.category,
@@ -164,7 +192,7 @@ pub fn card_settings(
         .then(|| {
             serde_json::to_string(&values)
                 .map(|contents| CardFile {
-                    file: format!("{}.json", offer.id),
+                    file: format!("{}.json", offer.package),
                     contents,
                 })
                 .map_err(|e| format!("couldn't encode the {name} settings: {e}"))
@@ -183,7 +211,7 @@ pub(crate) fn unreachable_without(
     extension: &CardExtension,
     outcome: &ExtensionOutcome,
 ) -> Option<String> {
-    let carries = card_file(REMOTE_ACCESS, REMOTE_ACCESS);
+    let carries = card_file(REMOTE_ACCESS_PACKAGE, REMOTE_ACCESS_PACKAGE);
     outcome
         .skipped
         .as_ref()
@@ -268,10 +296,12 @@ mod tests {
             offers[1]
                 .debs
                 .iter()
-                .map(|deb| card_file(&offers[1].id, &deb.name))
+                .map(|deb| card_file(&offers[1].package, &deb.name))
                 .collect::<Vec<_>>(),
             ["aircast-tailscale.deb", "aircast-tailscale_tailscale.deb"]
         );
+        assert_eq!(offers[1].id, REMOTE_ACCESS);
+        assert_eq!(offers[1].package, REMOTE_ACCESS_PACKAGE);
     }
 
     #[test]
@@ -318,6 +348,36 @@ mod tests {
         assert!(
             card_settings(&strict, &SetupValues::new()).is_err_and(|why| why.contains("needs APN"))
         );
+    }
+
+    #[test]
+    fn a_package_and_its_public_name_say_the_same() {
+        assert_eq!(
+            public_name("aircast-fc-tools").as_deref(),
+            Some("@aircast/fc-tools")
+        );
+        assert_eq!(
+            public_name("ext-jane.hello-drone").as_deref(),
+            Some("@jane/hello-drone")
+        );
+        assert_eq!(public_name("tailscale"), None);
+        assert_eq!(
+            community_package("@jane/hello-drone").as_deref(),
+            Some("ext-jane.hello-drone")
+        );
+        [
+            "@aircast/siyi",
+            "ext-rtk",
+            "jane/hello",
+            "@jane",
+            "@jane/",
+            "@jane/../boot",
+            "@jane/a.b",
+            "@jane/a--b",
+            "@Jane/hello",
+        ]
+        .into_iter()
+        .for_each(|id| assert_eq!(community_package(id), None, "{id}"));
     }
 
     #[test]

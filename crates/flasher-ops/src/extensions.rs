@@ -5,9 +5,8 @@ use serde::Serialize;
 use std::collections::BTreeMap;
 
 use flasher_core::extensions::{
-    card_file, card_settings, fight_mode_needs_it, offers, CardFile, SetupValues,
+    card_file, card_settings, community_package, fight_mode_needs_it, offers, CardFile, SetupValues,
 };
-use flasher_core::store::is_community;
 use flasher_core::{AircastdPackage, CardExtension, CardPackage, ExtensionOffer, ExtensionOutcome};
 
 pub type ExtensionSettings = BTreeMap<String, SetupValues>;
@@ -110,7 +109,7 @@ pub async fn prepare(
 
 fn unavailable(id: &str, store_problem: Option<&str>) -> String {
     store_problem
-        .filter(|_| is_community(id))
+        .filter(|_| community_package(id).is_some())
         .unwrap_or("it isn't available for this image")
         .to_string()
 }
@@ -141,14 +140,14 @@ async fn download(
 ) -> Result<CardExtension, String> {
     let dir = crate::paths::cache_dir()?.join("extensions");
     if let Some(sha256) = &offer.zip_sha256 {
-        let file = format!("{}.zip", offer.id);
+        let file = format!("{}.zip", offer.package);
         let package = AircastdPackage {
             version: offer.version.clone(),
             filename: file.clone(),
             sha256: sha256.clone(),
         };
         let url = crate::store::zip_url(&offer.id);
-        let path = crate::aircastd::fetch_from(&url, "zip", &dir, &offer.id, &package).await?;
+        let path = crate::aircastd::fetch_from(&url, "zip", &dir, &offer.package, &package).await?;
         return Ok(CardExtension {
             name: offer.name.clone(),
             packages: vec![CardPackage {
@@ -170,7 +169,7 @@ async fn download(
             crate::aircastd::fetch(dir, &deb.name, &package)
                 .await
                 .map(|path| CardPackage {
-                    file: card_file(&offer.id, &deb.name),
+                    file: card_file(&offer.package, &deb.name),
                     sha256: deb.sha256.clone(),
                     deb: path.to_string_lossy().into_owned(),
                 })
@@ -191,7 +190,7 @@ mod tests {
     #[tokio::test]
     async fn an_image_that_cannot_take_extensions_says_so_for_each_one() {
         let picked = Picks {
-            ids: vec!["aircast-flightlog".to_string()],
+            ids: vec!["@aircast/flightlog".to_string()],
             ..Picks::default()
         };
         assert_eq!(list("v0.3.5").await, Ok(Listing::default()));
@@ -204,7 +203,7 @@ mod tests {
         assert_eq!(
             prepare("v0.3.5", &picked, true, true).await,
             Ok(vec![Err(skipped(
-                "aircast-flightlog",
+                "@aircast/flightlog",
                 "it isn't available for this image".into()
             ))])
         );
@@ -213,17 +212,18 @@ mod tests {
             Ok(vec![])
         );
         let unpicked = Picks {
-            settings: [("aircast-modem".to_string(), SetupValues::new())].into(),
+            settings: [("@aircast/modem".to_string(), SetupValues::new())].into(),
             ..picked.clone()
         };
         assert!(prepare("v0.3.5", &unpicked, false, false)
             .await
-            .is_err_and(|why| why.contains("aircast-modem")));
+            .is_err_and(|why| why.contains("@aircast/modem")));
     }
 
     fn offer(id: &str) -> ExtensionOffer {
         ExtensionOffer {
             id: id.into(),
+            package: String::new(),
             name: id.into(),
             summary: String::new(),
             category: String::new(),
@@ -241,8 +241,8 @@ mod tests {
 
     #[test]
     fn a_store_that_does_not_answer_leaves_aircasts_own_extensions() {
-        let ours = vec![offer("aircast-flightlog")];
-        let theirs = vec![offer("ext-rtk")];
+        let ours = vec![offer("@aircast/flightlog")];
+        let theirs = vec![offer("@jane/rtk")];
         assert_eq!(
             listing(Some(ours.clone()), Ok(theirs.clone())).offers.len(),
             2
@@ -255,20 +255,20 @@ mod tests {
             }
         );
         assert_eq!(listing(None, Ok(theirs)), Listing::default());
-        assert_eq!(unavailable("ext-rtk", Some("down")), "down");
-        assert_ne!(unavailable("aircast-flightlog", Some("down")), "down");
+        assert_eq!(unavailable("@jane/rtk", Some("down")), "down");
+        assert_ne!(unavailable("@aircast/flightlog", Some("down")), "down");
     }
 
     #[test]
     fn remote_access_brings_tailscale_first_when_the_store_has_it() {
-        let ids = ["aircast-flightlog".to_string(), REMOTE_ACCESS.to_string()];
-        let both = [REMOTE_ACCESS, "aircast-flightlog"];
-        let store = Ok(vec![offer("aircast-flightlog"), offer(REMOTE_ACCESS)]);
+        let ids = ["@aircast/flightlog".to_string(), REMOTE_ACCESS.to_string()];
+        let both = [REMOTE_ACCESS, "@aircast/flightlog"];
+        let store = Ok(vec![offer("@aircast/flightlog"), offer(REMOTE_ACCESS)]);
         assert_eq!(with_remote_access(&store, &ids, true), both);
         assert_eq!(with_remote_access(&store, &ids[..1], true), both);
         assert_eq!(with_remote_access(&store, &ids[..1], false), ids[..1]);
         assert_eq!(
-            with_remote_access(&Ok(vec![offer("aircast-flightlog")]), &ids[..1], true),
+            with_remote_access(&Ok(vec![offer("@aircast/flightlog")]), &ids[..1], true),
             ids[..1],
             "an image that still has Tailscale built in needs nothing"
         );

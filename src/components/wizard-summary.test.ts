@@ -58,7 +58,7 @@ test("names the aircastd going on the card, and that it isn't changed here", () 
 test("names the extensions going on the card", () => {
   const offers = [
     {
-      id: "aircast-flightlog",
+      id: "@aircast/flightlog",
       name: "Flight log",
       summary: "",
       category: "",
@@ -75,12 +75,12 @@ test("names the extensions going on the card", () => {
     valueOf({ ...base, extensions }, "Extensions");
   assert.equal(value({ offers, picked: [] }), "None");
   assert.equal(
-    value({ offers, picked: ["aircast-flightlog"] }),
+    value({ offers, picked: ["@aircast/flightlog"] }),
     "Flight log",
   );
   assert.equal(
-    value({ offers: undefined, picked: ["aircast-flightlog"] }),
-    "aircast-flightlog",
+    value({ offers: undefined, picked: ["@aircast/flightlog"] }),
+    "@aircast/flightlog",
   );
   assert.equal(
     buildSummary({ ...base, extensions: null }).some(
@@ -364,7 +364,7 @@ test("Tailscale as an extension has a remote access row only once it is added", 
   );
   const added = {
     ...base,
-    extensions: { offers: [], picked: ["aircast-tailscale"] },
+    extensions: { offers: [], picked: ["@aircast/tailscale"] },
   };
   assert.equal(valueOf(added, "Remote access"), "Sign in once the drone is on");
   assert.equal(rowOf(added, "Remote access")?.step, STEP.extensions);

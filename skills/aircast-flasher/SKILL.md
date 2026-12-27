@@ -97,7 +97,7 @@ the disk always comes from what the computer reports — never from a guess.
 | Headscale, fresh key per card | `AIRCAST_TAILSCALE_KEY=hskey-api-…` + `--control-server URL` + `--headscale-user NAME` | `tailscale: {authKey: "hskey-api-…", controlServer, user}` |
 | Disk encryption | `--tang http://10.0.0.5:7500` (repeatable), `--threshold N`, `--cloud-unlock`, `--recovery-file PATH` | `encryption: {tangServers, threshold, cloudUnlock, recoveryFile}` |
 | Fight mode | `--fight` | `fightMode: true` |
-| Extensions installed on first boot | `--extension ID`, repeat for more | `extensions: ["aircast-flightlog"]` |
+| Extensions installed on first boot | `--extension ID`, repeat for more | `extensions: ["@aircast/flightlog"]` |
 | Restore a backup | `--restore ID --same-drone` or `--new-drone` | `restore: {backup: ID, sameDrone}` |
 
 Pass secrets (WiFi password, device password, tailnet key) through the

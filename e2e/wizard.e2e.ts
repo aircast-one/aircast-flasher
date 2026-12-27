@@ -807,7 +807,7 @@ describe("flasher wizard", () => {
       () => {
         const saved = savedSettings();
         return (
-          JSON.stringify(saved.extensions).includes("aircast-tailscale") &&
+          JSON.stringify(saved.extensions).includes("@aircast/tailscale") &&
           saved.selfHosted === true &&
           saved.controlServer === "https://hs.example.com" &&
           savedKey("headscale") === "hskey-auth-keep" &&
@@ -821,7 +821,7 @@ describe("flasher wizard", () => {
     await removeRemoteAccess();
     await expect($("#auth-key")).not.toBeExisting();
     await browser.waitUntil(
-      () => !JSON.stringify(savedSettings().extensions).includes("aircast-tailscale"),
+      () => !JSON.stringify(savedSettings().extensions).includes("@aircast/tailscale"),
       {
         timeout: 10_000,
         timeoutMsg: "removing Tailscale was not saved",
@@ -1019,8 +1019,8 @@ describe("flasher wizard", () => {
       expect.stringContaining("Flight log, Ground station"),
     );
     expect(savedSettings().extensions).toEqual([
-      "aircast-flightlog",
-      "aircast-groundstation",
+      "@aircast/flightlog",
+      "@aircast/groundstation",
     ]);
 
     await $('button[aria-label="Change Extensions"]').click();
@@ -1041,7 +1041,7 @@ describe("flasher wizard", () => {
 
     await $("button=Next").click();
     await $("button=4G modem: fill in APN").click();
-    await expect($("#aircast-modem-apn")).toBeFocused();
+    await expect($('[id="@aircast/modem-apn"]')).toBeFocused();
     await expect(search).toHaveValue("");
 
     await search.setValue("submarine");
@@ -1076,30 +1076,30 @@ describe("flasher wizard", () => {
 
   it("asks for a picked extension's settings and remembers them", async () => {
     await backToStep("Extensions");
-    await expect($("#aircast-modem-apn")).not.toBeExisting();
+    await expect($('[id="@aircast/modem-apn"]')).not.toBeExisting();
     await $('button[aria-label="Add 4G modem"]').click();
     await $("button=Next").click();
     await expect($('[data-testid="step-problems"]')).toHaveText(
       expect.stringContaining("4G modem: fill in APN"),
     );
-    await $("#aircast-modem-apn").setValue("web.magticom.ge");
-    await expect($("#aircast-modem-pin")).toHaveAttribute("type", "password");
-    await $("#aircast-modem-pin").setValue("4821");
-    await expect($("#aircast-modem-metered")).toHaveText(
+    await $('[id="@aircast/modem-apn"]').setValue("web.magticom.ge");
+    await expect($('[id="@aircast/modem-pin"]')).toHaveAttribute("type", "password");
+    await $('[id="@aircast/modem-pin"]').setValue("4821");
+    await expect($('[id="@aircast/modem-metered"]')).toHaveText(
       expect.stringContaining("Automatic"),
     );
     await $("button=Next").click();
     await waitForHeading("Storage");
     expect(savedSettings().extensionSettings).toEqual({
-      "aircast-modem": { apn: "web.magticom.ge" },
+      "@aircast/modem": { apn: "web.magticom.ge" },
     });
 
     await $('button[aria-label="Change Extensions"]').click();
     await waitForHeading("Extensions");
-    await expect($("#aircast-modem-apn")).toHaveValue("web.magticom.ge");
-    await expect($("#aircast-modem-pin")).toHaveValue("4821");
+    await expect($('[id="@aircast/modem-apn"]')).toHaveValue("web.magticom.ge");
+    await expect($('[id="@aircast/modem-pin"]')).toHaveValue("4821");
     await $('button[aria-label="Remove 4G modem"]').click();
-    await expect($("#aircast-modem-apn")).not.toBeExisting();
+    await expect($('[id="@aircast/modem-apn"]')).not.toBeExisting();
     await $("button=Next").click();
     await waitForHeading("Storage");
   });
@@ -1122,7 +1122,7 @@ describe("flasher wizard", () => {
     await expect($("dl")).not.toHaveText(
       expect.stringContaining("Sign in once the drone is on"),
     );
-    expect(savedSettings().extensions).toEqual(["aircast-tailscale"]);
+    expect(savedSettings().extensions).toEqual(["@aircast/tailscale"]);
 
     await backToStep("Extensions");
     await $("#auth-key").clearValue();

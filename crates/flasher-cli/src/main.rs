@@ -188,7 +188,7 @@ struct FlashArgs {
         long = "set",
         value_name = "ID.FIELD=VALUE",
         value_parser = extension_setting,
-        help = "A setting for a picked extension, e.g. aircast-modem.apn=internet; `extensions` lists the fields; repeat for more"
+        help = "A setting for a picked extension, e.g. @aircast/modem.apn=internet; `extensions` lists the fields; repeat for more"
     )]
     settings: Vec<ExtensionSetting>,
     #[arg(long, short = 'y', help = "Erase without asking")]
@@ -308,7 +308,7 @@ fn extension_setting(raw: &str) -> Result<ExtensionSetting, String> {
             let (id, field) = at.split_once('.')?;
             Some((id.to_string(), field.to_string(), value.to_string()))
         })
-        .ok_or_else(|| "write it as ID.FIELD=VALUE, like aircast-modem.apn=internet".to_string())
+        .ok_or_else(|| "write it as ID.FIELD=VALUE, like @aircast/modem.apn=internet".to_string())
 }
 
 fn say(line: String) -> Result<(), String> {
@@ -794,7 +794,7 @@ async fn main() -> ExitCode {
 
 #[cfg(test)]
 mod tests {
-    use super::age_text;
+    use super::{age_text, extension_setting};
     use std::time::Duration;
 
     #[test]
@@ -803,5 +803,20 @@ mod tests {
         assert_eq!(age_text(Some(Duration::from_secs(59 * 60))), "59 min ago");
         assert_eq!(age_text(Some(Duration::from_secs(3 * 3600))), "3 h ago");
         assert_eq!(age_text(Some(Duration::from_secs(72 * 3600))), "3 d ago");
+    }
+
+    #[test]
+    fn a_setting_names_its_extension_by_owner_and_name() {
+        let given =
+            |id: &str, field: &str, value: &str| Ok((id.into(), field.into(), value.into()));
+        assert_eq!(
+            extension_setting("@aircast/modem.apn=internet"),
+            given("@aircast/modem", "apn", "internet")
+        );
+        assert_eq!(
+            extension_setting("@jane/hello-drone.host=a.b=c"),
+            given("@jane/hello-drone", "host", "a.b=c")
+        );
+        assert!(extension_setting("@aircast/modem").is_err());
     }
 }
