@@ -4,7 +4,8 @@ export const FAKE_CLOUD_PORT = 18431;
 export const FAKE_CLOUD_URL = `http://127.0.0.1:${FAKE_CLOUD_PORT}`;
 
 const THERMAL = {
-  id: "ext-thermal-view",
+  id: "@jane/thermal-view",
+  package: "ext-jane.thermal-view",
   version: "1.0.0",
   name: "Thermal view",
   author: "Jane Doe",

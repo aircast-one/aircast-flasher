@@ -40,21 +40,21 @@ const offer = (id: string, name: string) => ({
 });
 
 const offers = [
-  offer("aircast-wfb", "Packet radio"),
-  offer("aircast-modem", "4G modem"),
-  offer("aircast-flightlog", "Flight log"),
+  offer("@aircast/wfb", "Packet radio"),
+  offer("@aircast/modem", "4G modem"),
+  offer("@aircast/flightlog", "Flight log"),
 ];
 
 test("added extensions come first, then the recommended, the rest by name", () => {
   const names = (picked: string[]) =>
     sortOffers(offers, picked).map((o) => o.name);
   assert.deepEqual(names([]), ["Flight log", "4G modem", "Packet radio"]);
-  assert.deepEqual(names(["aircast-wfb"]), [
+  assert.deepEqual(names(["@aircast/wfb"]), [
     "Packet radio",
     "Flight log",
     "4G modem",
   ]);
-  assert.deepEqual(names(["aircast-wfb", "aircast-flightlog"]), [
+  assert.deepEqual(names(["@aircast/wfb", "@aircast/flightlog"]), [
     "Flight log",
     "Packet radio",
     "4G modem",
@@ -65,7 +65,7 @@ test("search looks in the name, summary, category and id, for every word", () =>
   const store = [
     ...offers,
     {
-      ...offer("ext-rtk", "RTK corrections"),
+      ...offer("@jane/rtk", "RTK corrections"),
       summary: "Feeds a base station to the GPS.",
       category: "Navigation",
     },
@@ -75,32 +75,32 @@ test("search looks in the name, summary, category and id, for every word", () =>
     found("  "),
     store.map((o) => o.id),
   );
-  assert.deepEqual(found("RADIO"), ["aircast-wfb"]);
-  assert.deepEqual(found("wfb"), ["aircast-wfb"]);
-  assert.deepEqual(found("navigation station"), ["ext-rtk"]);
+  assert.deepEqual(found("RADIO"), ["@aircast/wfb"]);
+  assert.deepEqual(found("wfb"), ["@aircast/wfb"]);
+  assert.deepEqual(found("navigation station"), ["@jane/rtk"]);
   assert.deepEqual(found("navigation radio"), []);
 });
 
 test("the store's best matches come first, then what matches here", () => {
   const found = (query: string, fromStore: string[]) =>
     foundOffers(offers, query, fromStore).map((o) => o.id);
-  assert.deepEqual(found("radio", ["aircast-modem", "aircast-gone"]), [
-    "aircast-modem",
-    "aircast-wfb",
+  assert.deepEqual(found("radio", ["@aircast/modem", "@aircast/gone"]), [
+    "@aircast/modem",
+    "@aircast/wfb",
   ]);
-  assert.deepEqual(found("raido", ["aircast-wfb"]), ["aircast-wfb"]);
+  assert.deepEqual(found("raido", ["@aircast/wfb"]), ["@aircast/wfb"]);
   assert.deepEqual(found("raido", []), []);
 });
 
 test("a saved pick this image does not offer is not written", () => {
-  const saved = ["aircast-modem", "aircast-gone"];
-  assert.deepEqual(pickedExtensions(offers, saved, false), ["aircast-modem"]);
+  const saved = ["@aircast/modem", "@aircast/gone"];
+  assert.deepEqual(pickedExtensions(offers, saved, false), ["@aircast/modem"]);
   assert.deepEqual(pickedExtensions([], saved, true), []);
 });
 
 test("picks survive a store that did not answer, so the write can say so", () => {
-  assert.deepEqual(pickedExtensions(undefined, ["aircast-modem"], true), [
-    "aircast-modem",
+  assert.deepEqual(pickedExtensions(undefined, ["@aircast/modem"], true), [
+    "@aircast/modem",
   ]);
 });
 
@@ -110,14 +110,14 @@ test("picking twice keeps one, unpicking removes it", () => {
 });
 
 test("a drone rejoining its tailnet brings Tailscale along without saving it as a pick", () => {
-  const store = [...offers, offer("aircast-tailscale", "Tailscale")];
-  const saved = ["aircast-modem"];
+  const store = [...offers, offer("@aircast/tailscale", "Tailscale")];
+  const saved = ["@aircast/modem"];
   assert.deepEqual(pickedExtensions(store, saved, true), [
-    "aircast-modem",
-    "aircast-tailscale",
+    "@aircast/modem",
+    "@aircast/tailscale",
   ]);
-  assert.deepEqual(pickedExtensions(store, saved, false), ["aircast-modem"]);
-  assert.deepEqual(pickedExtensions(offers, saved, true), ["aircast-modem"]);
+  assert.deepEqual(pickedExtensions(store, saved, false), ["@aircast/modem"]);
+  assert.deepEqual(pickedExtensions(offers, saved, true), ["@aircast/modem"]);
 });
 
 const field = (name: string, more = {}) => ({
@@ -133,7 +133,7 @@ const field = (name: string, more = {}) => ({
 });
 
 const modem = {
-  ...offer("aircast-modem", "4G modem"),
+  ...offer("@aircast/modem", "4G modem"),
   setup: [
     field("apn", { required: true }),
     field("metered", {
@@ -148,23 +148,23 @@ const modem = {
 
 test("only picked extensions get their settings, with defaults filled in", () => {
   const saved = {
-    "aircast-modem": { apn: "internet", metered: "gone", old: "x" },
-    "aircast-wfb": { channel: "161" },
+    "@aircast/modem": { apn: "internet", metered: "gone", old: "x" },
+    "@aircast/wfb": { channel: "161" },
   };
-  assert.deepEqual(pickedSettings([modem], ["aircast-modem"], saved), {
-    "aircast-modem": { apn: "internet", metered: "auto" },
+  assert.deepEqual(pickedSettings([modem], ["@aircast/modem"], saved), {
+    "@aircast/modem": { apn: "internet", metered: "auto" },
   });
   assert.deepEqual(pickedSettings([modem], [], saved), {});
-  assert.deepEqual(pickedSettings(undefined, ["aircast-modem"], saved), {});
+  assert.deepEqual(pickedSettings(undefined, ["@aircast/modem"], saved), {});
 });
 
 test("a required setting is asked for only while its extension is picked", () => {
   const missing = (picked: string[], saved = {}) =>
     missingSettings([modem], picked, saved).map(({ message }) => message);
-  assert.deepEqual(missing(["aircast-modem"]), ["4G modem: fill in APN"]);
+  assert.deepEqual(missing(["@aircast/modem"]), ["4G modem: fill in APN"]);
   assert.deepEqual(missing([]), []);
   assert.deepEqual(
-    missing(["aircast-modem"], withSetting({}, "aircast-modem", "apn", "web")),
+    missing(["@aircast/modem"], withSetting({}, "@aircast/modem", "apn", "web")),
     [],
   );
 });
@@ -172,22 +172,22 @@ test("a required setting is asked for only while its extension is picked", () =>
 test("a password goes on the card without joining the remembered settings", () => {
   const radio = {
     ...modem,
-    id: "aircast-wfb",
+    id: "@aircast/wfb",
     setup: [
       ...modem.setup,
       { ...modem.setup[0], name: "password", type: "password", required: false },
     ],
   };
-  assert.equal(isPassword([radio], "aircast-wfb", "password"), true);
-  assert.equal(isPassword([radio], "aircast-wfb", "apn"), false);
-  assert.equal(isPassword([radio], "aircast-modem", "password"), false);
-  assert.equal(isPassword(undefined, "aircast-wfb", "password"), false);
+  assert.equal(isPassword([radio], "@aircast/wfb", "password"), true);
+  assert.equal(isPassword([radio], "@aircast/wfb", "apn"), false);
+  assert.equal(isPassword([radio], "@aircast/modem", "password"), false);
+  assert.equal(isPassword(undefined, "@aircast/wfb", "password"), false);
 
-  const saved = { "aircast-wfb": { apn: "web" }, "aircast-modem": { apn: "x" } };
-  const typed = withSetting({}, "aircast-wfb", "password", "fleet-password");
+  const saved = { "@aircast/wfb": { apn: "web" }, "@aircast/modem": { apn: "x" } };
+  const typed = withSetting({}, "@aircast/wfb", "password", "fleet-password");
   assert.deepEqual(withPasswords(saved, typed), {
-    "aircast-wfb": { apn: "web", password: "fleet-password" },
-    "aircast-modem": { apn: "x" },
+    "@aircast/wfb": { apn: "web", password: "fleet-password" },
+    "@aircast/modem": { apn: "x" },
   });
-  assert.deepEqual(saved["aircast-wfb"], { apn: "web" });
+  assert.deepEqual(saved["@aircast/wfb"], { apn: "web" });
 });

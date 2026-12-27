@@ -277,9 +277,9 @@ mod tests {
             local_image_path: Some("/tmp/aircast.img".into()),
             board: Some("orangepi5".into()),
             background_backups: Some(true),
-            extensions: Some(vec!["aircast-flightlog".into()]),
+            extensions: Some(vec!["@aircast/flightlog".into()]),
             extension_settings: [(
-                "aircast-modem".into(),
+                "@aircast/modem".into(),
                 [("apn".into(), "internet".into())].into(),
             )]
             .into(),

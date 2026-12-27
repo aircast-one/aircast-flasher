@@ -641,10 +641,10 @@ mod tests {
     #[tokio::test]
     async fn remote_access_goes_to_the_extension_the_drone_names() {
         let url = drone(&[
-            ("GET /api/v1/roles", r#"{"remote-access":"my-tunnel"}"#),
-            ("GET /api/v1/extensions/my-tunnel/remote/connection", r#"{"connected":true,"pending":false,"signInURL":"","name":"falcon.example","account":"","addresses":[]}"#),
-            ("POST /api/v1/extensions/my-tunnel/remote/connection", r#"{"connected":false,"signInURL":"https://login.example/a/1"}"#),
-            ("PUT /api/v1/extensions/my-tunnel/settings", r#"{"status":"saved"}"#),
+            ("GET /api/v1/roles", r#"{"remote-access":"@acme/tunnel"}"#),
+            ("GET /api/v1/extensions/@acme/tunnel/remote/connection", r#"{"connected":true,"pending":false,"signInURL":"","name":"falcon.example","account":"","addresses":[]}"#),
+            ("POST /api/v1/extensions/@acme/tunnel/remote/connection", r#"{"connected":false,"signInURL":"https://login.example/a/1"}"#),
+            ("PUT /api/v1/extensions/@acme/tunnel/settings", r#"{"status":"saved"}"#),
         ])
         .await;
         assert_eq!(
@@ -663,9 +663,9 @@ mod tests {
     #[tokio::test]
     async fn a_signed_out_drone_has_no_name() {
         let url = drone(&[
-            ("GET /api/v1/roles", r#"{"remote-access":"my-tunnel"}"#),
+            ("GET /api/v1/roles", r#"{"remote-access":"@acme/tunnel"}"#),
             (
-                "GET /api/v1/extensions/my-tunnel/remote/connection",
+                "GET /api/v1/extensions/@acme/tunnel/remote/connection",
                 r#"{"connected":false,"pending":false,"addresses":[],"nearby":[]}"#,
             ),
         ])

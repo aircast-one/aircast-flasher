@@ -1,7 +1,7 @@
 import { gte } from "semver";
 import type { ExtensionOffer, ExtensionSettings, SetupField } from "@/types";
 
-export const REMOTE_ACCESS = "aircast-tailscale";
+export const REMOTE_ACCESS = "@aircast/tailscale";
 
 const FIRST_WITH_EXTENSIONS = "1.1.0";
 
@@ -10,9 +10,9 @@ export function takesExtensions(image: string | null): boolean {
   return version !== undefined && gte(version, FIRST_WITH_EXTENSIONS);
 }
 
-export const ADDED_BY_DEFAULT = ["aircast-modem", "aircast-starlink"];
+export const ADDED_BY_DEFAULT = ["@aircast/modem", "@aircast/starlink"];
 
-const RECOMMENDED = ["aircast-groundstation", "aircast-flightlog"];
+const RECOMMENDED = ["@aircast/groundstation", "@aircast/flightlog"];
 
 export const isRecommended = (offer: ExtensionOffer): boolean =>
   RECOMMENDED.includes(offer.id);
@@ -51,7 +51,8 @@ export function foundOffers(
   return [...new Set([...best, ...searchOffers(offers, query)])];
 }
 
-export const isCommunity = (id: string): boolean => id.startsWith("ext-");
+export const isCommunity = (id: string): boolean =>
+  id.startsWith("@") && !id.startsWith("@aircast/");
 
 export function pickedExtensions(
   offers: ExtensionOffer[] | undefined,

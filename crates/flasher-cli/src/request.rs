@@ -57,12 +57,12 @@ pub struct FlashRequest {
     pub restore: Option<RestoreRequest>,
     #[serde(default)]
     #[schemars(
-        description = "Extensions to put on the card, by the id list_extensions reports (e.g. aircast-flightlog). The drone installs them on first boot, without internet unless needsInternet says otherwise."
+        description = "Extensions to put on the card, by the id list_extensions reports (e.g. @aircast/flightlog). The drone installs them on first boot, without internet unless needsInternet says otherwise."
     )]
     pub extensions: Vec<String>,
     #[serde(default)]
     #[schemars(
-        description = "First-boot settings of picked extensions, by extension id and then by the field name list_extensions reports under setup, e.g. {\"aircast-modem\": {\"apn\": \"internet\"}}. Fields left out keep their default."
+        description = "First-boot settings of picked extensions, by extension id and then by the field name list_extensions reports under setup, e.g. {\"@aircast/modem\": {\"apn\": \"internet\"}}. Fields left out keep their default."
     )]
     pub extension_settings: flasher_ops::extensions::ExtensionSettings,
     #[serde(skip)]
