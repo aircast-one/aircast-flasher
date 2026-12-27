@@ -9,6 +9,7 @@ import { STEP } from "./wizard-types.ts";
 const base: SummaryInput = {
   image: "Aircast OS v0.3.0",
   aircastd: "builtIn",
+  extensions: null,
   hostname: "falcon-01",
   ssid: "field-net",
   noWifi: false,
@@ -52,6 +53,41 @@ test("names the aircastd going on the card, and that it isn't changed here", () 
   assert.equal(row(null)?.value, "Checking for the newest…");
   assert.equal(row(null)?.step, STEP.storage);
   assert.equal(row("builtIn")?.warn, undefined);
+});
+
+test("names the extensions going on the card", () => {
+  const offers = [
+    {
+      id: "aircast-flightlog",
+      name: "Flight log",
+      summary: "",
+      category: "",
+      icon: "",
+      version: "1.0.1",
+      size: 1,
+      needsInternet: false,
+      author: null,
+      permissions: [],
+      setup: [],
+    },
+  ];
+  const value = (extensions: SummaryInput["extensions"]) =>
+    valueOf({ ...base, extensions }, "Extensions");
+  assert.equal(value({ offers, picked: [] }), "None");
+  assert.equal(
+    value({ offers, picked: ["aircast-flightlog"] }),
+    "Flight log",
+  );
+  assert.equal(
+    value({ offers: undefined, picked: ["aircast-flightlog"] }),
+    "aircast-flightlog",
+  );
+  assert.equal(
+    buildSummary({ ...base, extensions: null }).some(
+      ({ label }) => label === "Extensions",
+    ),
+    false,
+  );
 });
 
 test("reports the hostname as the address the device answers on", () => {
@@ -248,24 +284,24 @@ test("encryption with no usable key server is flagged", () => {
   assert.equal(row?.warn, true);
 });
 
-test("fight mode is stated either way", () => {
-  assert.equal(valueOf(base, "Fight mode"), "Off");
+test("no-trace mode is stated either way", () => {
+  assert.equal(valueOf(base, "No-trace mode"), "Off");
   assert.equal(
-    valueOf({ ...base, fightMode: true, authKey: "tskey-auth-abc" }, "Fight mode"),
+    valueOf({ ...base, fightMode: true, authKey: "tskey-auth-abc" }, "No-trace mode"),
     "On · no logs, tailnet only",
   );
 });
 
-test("fight mode without a tailnet is flagged as unreachable", () => {
+test("no-trace mode without a tailnet is flagged as unreachable", () => {
   const stranded = { ...base, fightMode: true };
-  assert.equal(valueOf(stranded, "Fight mode"), "On · needs remote access");
-  assert.equal(rowOf(stranded, "Fight mode")?.warn, true);
+  assert.equal(valueOf(stranded, "No-trace mode"), "On · needs remote access");
+  assert.equal(rowOf(stranded, "No-trace mode")?.warn, true);
   const badServer = {
     ...stranded,
     authKey: "hskey-auth-abc",
     controlServer: "hs.example.com",
   };
-  assert.equal(rowOf(badServer, "Fight mode")?.warn, true);
+  assert.equal(rowOf(badServer, "No-trace mode")?.warn, true);
 });
 
 test("a restore names the backup and which drone it is for", () => {
@@ -276,25 +312,32 @@ test("a restore names the backup and which drone it is for", () => {
     card: null,
   };
   assert.equal(valueOf(base, "Restore"), "Off");
-  const same = { ...base, restore: { picked: true, backup, sameDrone: true } };
+  const same = { ...base, restore: { picked: true, backup, sameDrone: true, nameOnly: false } };
+  assert.equal(
+    valueOf(
+      { ...base, restore: { picked: true, backup, sameDrone: true, nameOnly: true } },
+      "Restore",
+    ),
+    `Only the name ${backup.hostname}, no settings`,
+  );
   assert.match(valueOf(same, "Restore") ?? "", /^falcon · .+ · same drone$/);
   assert.equal(rowOf(same, "Restore")?.warn, undefined);
   assert.match(
-    valueOf({ ...base, restore: { picked: true, backup, sameDrone: false } }, "Restore") ??
+    valueOf({ ...base, restore: { picked: true, backup, sameDrone: false, nameOnly: false } }, "Restore") ??
       "",
     /· new drone$/,
   );
   assert.equal(
-    rowOf({ ...base, restore: { picked: true, backup, sameDrone: null } }, "Restore")?.warn,
+    rowOf({ ...base, restore: { picked: true, backup, sameDrone: null, nameOnly: false } }, "Restore")?.warn,
     true,
   );
   assert.equal(
-    valueOf({ ...base, restore: { picked: true, backup: null, sameDrone: true } }, "Restore"),
+    valueOf({ ...base, restore: { picked: true, backup: null, sameDrone: true, nameOnly: false } }, "Restore"),
     "Backup no longer on this computer",
   );
   const unpicked = {
     ...base,
-    restore: { picked: false, backup: null, sameDrone: null },
+    restore: { picked: false, backup: null, sameDrone: null, nameOnly: false },
   };
   assert.equal(valueOf(unpicked, "Restore"), "No drone picked yet");
   assert.equal(rowOf(unpicked, "Restore")?.warn, true);
@@ -308,8 +351,27 @@ test("a same-drone restore that keeps its tailnet node is reachable without a ke
   );
   assert.equal(rowOf(rejoining, "Remote access")?.fromBackup, true);
   const fighting = { ...rejoining, fightMode: true };
-  assert.equal(valueOf(fighting, "Fight mode"), "On · no logs, tailnet only");
-  assert.equal(rowOf(fighting, "Fight mode")?.warn, undefined);
+  assert.equal(valueOf(fighting, "No-trace mode"), "On · no logs, tailnet only");
+  assert.equal(rowOf(fighting, "No-trace mode")?.warn, undefined);
+});
+
+test("Tailscale as an extension has a remote access row only once it is added", () => {
+  const without = { ...base, extensions: { offers: [], picked: [] } };
+  assert.equal(rowOf(without, "Remote access"), undefined);
+  assert.equal(
+    valueOf({ ...without, fightMode: true }, "No-trace mode"),
+    "On · needs Tailscale",
+  );
+  const added = {
+    ...base,
+    extensions: { offers: [], picked: ["aircast-tailscale"] },
+  };
+  assert.equal(valueOf(added, "Remote access"), "Sign in once the drone is on");
+  assert.equal(rowOf(added, "Remote access")?.step, STEP.extensions);
+  assert.equal(
+    valueOf({ ...added, authKey: "tskey-auth-abc" }, "Remote access"),
+    "Tailscale",
+  );
 });
 
 test("rows the backup preset say so, and only those", () => {
@@ -321,7 +383,7 @@ test("rows the backup preset say so, and only those", () => {
     buildSummary(marked)
       .filter((row) => row.fromBackup)
       .map((row) => row.label),
-    ["Device access", "Disk encryption", "Fight mode"],
+    ["Device access", "Disk encryption", "No-trace mode"],
   );
   assert.deepEqual(
     buildSummary(base).filter((row) => row.fromBackup),

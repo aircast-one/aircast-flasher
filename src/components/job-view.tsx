@@ -29,7 +29,12 @@ import type { FlashProgressState } from "@/components/wizard-types";
 import { saveRecoveryKey } from "@/components/disk-encryption-section";
 import { CloudSignInButton } from "@/components/cloud-cards-view";
 import type { CloudOutcome } from "@/components/cloud";
-import type { AircastdOutcome, Board, EncryptionConfig } from "@/types";
+import type {
+  AircastdOutcome,
+  Board,
+  EncryptionConfig,
+  ExtensionOutcome,
+} from "@/types";
 import { useState } from "react";
 
 function IndeterminateBar() {
@@ -261,6 +266,7 @@ export function JobView({
   encryption,
   cloud,
   aircastd,
+  extensions,
   success,
   cancelled,
   error,
@@ -284,6 +290,7 @@ export function JobView({
   encryption: EncryptionConfig | null;
   cloud: CloudOutcome;
   aircastd: AircastdOutcome | null;
+  extensions: ExtensionOutcome[];
   success: boolean;
   cancelled: boolean;
   error: string | null;
@@ -315,6 +322,14 @@ export function JobView({
               aircastd version built into the image.
             </p>
           ) : null}
+          {extensions
+            .filter((extension) => extension.skipped !== null)
+            .map((extension) => (
+              <p key={extension.name} className="text-sm text-balance">
+                {extension.name} wasn&apos;t added: {extension.skipped}. Add it
+                on the drone&apos;s Extensions page.
+              </p>
+            ))}
         </div>
         {encryption ? (
           <EncryptionReminder hostname={hostname} encryption={encryption} />

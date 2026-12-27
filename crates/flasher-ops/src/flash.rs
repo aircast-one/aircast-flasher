@@ -21,7 +21,7 @@ use super::CANCEL_POLL;
 use super::HELPER_ABORT_GRACE;
 use super::MIN_TEMP_SPACE_BYTES;
 use super::PROGRESS_THROTTLE_MS;
-use flasher_core::{AircastdOutcome, InitFormat};
+use flasher_core::{AircastdOutcome, CardOutcome, ExtensionOutcome, InitFormat};
 use std::io::Write as _;
 
 #[derive(Debug, Clone)]
@@ -57,33 +57,66 @@ fn progress(
     }));
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize)]
+pub struct Written {
+    pub aircastd: AircastdOutcome,
+    pub extensions: Vec<ExtensionOutcome>,
+}
+
 pub async fn flash_image(
     config: &ProvisionConfig,
+    picks: &crate::extensions::Picks,
     image_path: &str,
     target_disk: &str,
     cancel: Arc<AtomicBool>,
     events: FlashEvents,
     trace: &mut FlashTrace,
-) -> Result<AircastdOutcome, String> {
-    let update = crate::aircastd::prepare(image_path).await;
+) -> Result<Written, String> {
+    let (update, picked) = tokio::join!(
+        crate::aircastd::prepare(image_path),
+        crate::extensions::prepare(
+            image_path,
+            picks,
+            config.tailscale.is_some(),
+            config.fight_mode,
+        ),
+    );
+    let picked = picked?;
+    let (ready, not_ready): (Vec<_>, Vec<_>) = picked.into_iter().partition(Result::is_ok);
     let config = ProvisionConfig {
         aircastd: update.as_ref().ok().cloned(),
+        extensions: ready.into_iter().flatten().collect(),
         ..config.clone()
     };
     let written = match usbboard::is_target(target_disk) {
         true => flash_usb(&config, image_path, target_disk, cancel, events, trace).await,
         false => flash_card(&config, image_path, target_disk, cancel, events, trace).await,
     }?;
-    Ok(update.map_or_else(
-        |outcome| outcome,
-        |_| {
-            written.unwrap_or_else(|| {
-                AircastdOutcome::Skipped(
-                    "the flash helper didn't say whether it wrote aircastd".into(),
-                )
+    let unsaid = |what: &str| format!("the flash helper didn't say whether it wrote {what}");
+    let CardOutcome {
+        aircastd,
+        extensions,
+    } = written.unwrap_or_else(|| CardOutcome {
+        aircastd: None,
+        extensions: config
+            .extensions
+            .iter()
+            .map(|extension| ExtensionOutcome {
+                name: extension.name.clone(),
+                skipped: Some(unsaid("it")),
             })
-        },
-    ))
+            .collect(),
+    });
+    Ok(Written {
+        aircastd: update.map_or_else(
+            |outcome| outcome,
+            |_| aircastd.unwrap_or_else(|| AircastdOutcome::Skipped(unsaid("aircastd"))),
+        ),
+        extensions: extensions
+            .into_iter()
+            .chain(not_ready.into_iter().filter_map(Result::err))
+            .collect(),
+    })
 }
 
 async fn flash_card(
@@ -93,7 +126,7 @@ async fn flash_card(
     cancel: Arc<AtomicBool>,
     events: FlashEvents,
     trace: &mut FlashTrace,
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<Option<CardOutcome>, String> {
     validate_disk_path(target_disk)?;
     validate_fight_access(config)?;
     let src_path = validate_image_file(std::path::Path::new(image_path))?;
@@ -214,7 +247,7 @@ async fn flash_usb(
     cancel: Arc<AtomicBool>,
     events: FlashEvents,
     trace: &mut FlashTrace,
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<Option<CardOutcome>, String> {
     validate_fight_access(config)?;
     let family = usbboard::family_of_target(target)
         .ok_or_else(|| format!("{target} is not a board this Flasher can write over USB"))?;
@@ -259,7 +292,7 @@ async fn flash_usb(
 async fn customize_file(
     image: &std::path::Path,
     config: &ProvisionConfig,
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<Option<CardOutcome>, String> {
     let image = image.to_path_buf();
     let config = config.clone();
     tokio::task::spawn_blocking(move || {
@@ -268,7 +301,7 @@ async fn customize_file(
             .write(true)
             .open(&image)
             .map_err(|e| format!("Failed to open the image: {e}"))?;
-        flasher_core::customize_image(&mut file, &config)
+        flasher_core::customize_image(&mut file, &config).map(Some)
     })
     .await
     .map_err(|e| format!("The customize task failed: {e}"))?
@@ -309,6 +342,7 @@ async fn write_usb(
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         };
         let mut file =
@@ -379,7 +413,7 @@ async fn run_elevated_flash(
     provision_b64: String,
     events: FlashEvents,
     cancel: Arc<AtomicBool>,
-) -> Result<Option<AircastdOutcome>, String> {
+) -> Result<Option<CardOutcome>, String> {
     let exe = std::env::current_exe().map_err(|e| format!("Failed to find current exe: {e}"))?;
 
     let progress_file = std::env::temp_dir().join(format!(
@@ -477,14 +511,14 @@ async fn run_elevated_flash(
             .and_then(|e| e.as_str())
             .map(|s| s.to_string())
     });
-    let aircastd = lines.iter().find_map(|v| {
-        v.get("aircastd")
-            .and_then(|o| serde_json::from_value::<AircastdOutcome>(o.clone()).ok())
+    let written = lines.iter().find_map(|v| {
+        v.get("written")
+            .and_then(|o| serde_json::from_value::<CardOutcome>(o.clone()).ok())
     });
     let _ = std::fs::remove_file(&progress_file);
 
     let out = match launch {
-        Ok(true) => Ok(aircastd),
+        Ok(true) => Ok(written),
         Ok(false) => Err(last_error.unwrap_or_else(|| {
             "Elevated flash failed (authorization declined or write error)".to_string()
         })),

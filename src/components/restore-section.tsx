@@ -43,13 +43,13 @@ export function RestoreSection({
     <SettingCard
       icon={<ArchiveRestore />}
       title="Restore settings from a backup"
-      description="Puts a saved drone's settings on the card. It restores them on first boot and restarts once."
+      description="Copies a saved drone's settings onto this card."
       action={
         <Switch
           aria-label="Restore settings"
           checked={restore !== null}
           onCheckedChange={(on) =>
-            onRestore(on ? { backup: null, sameDrone: null } : null)
+            onRestore(on ? { backup: null, sameDrone: null, nameOnly: false } : null)
           }
         />
       }
@@ -66,7 +66,7 @@ export function RestoreSection({
               onValueChange={(hostname) => {
                 const picked = drones.find((d) => d.hostname === hostname);
                 if (picked)
-                  onRestore({ backup: picked.newest.id, sameDrone: null });
+                  onRestore({ backup: picked.newest.id, sameDrone: null, nameOnly: false });
               }}
             >
               {drones.map((d, i) => (
@@ -132,7 +132,7 @@ export function RestoreSection({
 
           {chosen !== null && chosen.card === null ? (
             <p id="restore-no-card" className="text-sm text-muted-foreground">
-              This backup doesn't record fight mode, encryption or remote
+              This backup doesn't record no-trace mode, encryption or remote
               access — check Access yourself.
             </p>
           ) : null}

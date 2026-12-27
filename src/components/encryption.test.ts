@@ -118,7 +118,7 @@ test("Aircast images before v0.3.6 can't encrypt, so the flasher must not offer 
   assert.equal(supports("not-a-version"), false);
 });
 
-test("fight mode needs an image whose aircastd reads the fight-mode flag", () => {
+test("no-trace mode needs an image whose aircastd reads the fight-mode flag", () => {
   assert.equal(releaseSupportsFight("v0.3.5"), false);
   assert.equal(releaseSupportsFight("v0.3.6-beta.1"), true);
   assert.equal(releaseSupportsFight("v0.4.0"), true);

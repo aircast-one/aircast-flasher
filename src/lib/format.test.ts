@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 
-import { timeAgo } from "./format.ts";
+import { formatBytes, timeAgo } from "./format.ts";
+
+test("a size under a megabyte reads in kilobytes, never 0 MB", () => {
+  assert.equal(formatBytes(12_300), "13 kB");
+  assert.equal(formatBytes(3_045_476), "3 MB");
+  assert.equal(formatBytes(0), "—");
+});
 
 test("a backup's age reads in the largest whole unit", () => {
   const now = Date.parse("2026-11-04T12:00:00Z");

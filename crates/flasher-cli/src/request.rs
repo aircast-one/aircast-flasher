@@ -52,9 +52,19 @@ pub struct FlashRequest {
     )]
     pub fight_mode: bool,
     #[schemars(
-        description = "Put a saved backup (an id from list_backups) on the card; the drone restores it on first boot and restarts once. The fight mode, SSH password login, disk encryption and control server the backup records apply unless set here; for the same drone, a backup holding its tailnet node rejoins without a key."
+        description = "Put a saved backup (an id from list_backups) on the card; the drone restores it on first boot and restarts once. The no-trace mode, SSH password login, disk encryption and control server the backup records apply unless set here; for the same drone, a backup holding its tailnet node rejoins without a key."
     )]
     pub restore: Option<RestoreRequest>,
+    #[serde(default)]
+    #[schemars(
+        description = "Extensions to put on the card, by the id list_extensions reports (e.g. aircast-flightlog). The drone installs them on first boot, without internet unless needsInternet says otherwise."
+    )]
+    pub extensions: Vec<String>,
+    #[serde(default)]
+    #[schemars(
+        description = "First-boot settings of picked extensions, by extension id and then by the field name list_extensions reports under setup, e.g. {\"aircast-modem\": {\"apn\": \"internet\"}}. Fields left out keep their default."
+    )]
+    pub extension_settings: flasher_ops::extensions::ExtensionSettings,
     #[serde(skip)]
     #[schemars(skip)]
     pub rejoins_tailnet: bool,
@@ -97,7 +107,7 @@ pub struct SshRequest {
     #[schemars(description = "Public key text, or a path to a .pub file. Mode key only.")]
     pub key: Option<String>,
     #[schemars(
-        description = "Password for the pi account, at least 8 characters (12 in fight mode). Mode password only."
+        description = "Password for the pi account, at least 8 characters (12 in no-trace mode). Mode password only."
     )]
     pub password: Option<String>,
 }
@@ -149,6 +159,8 @@ pub struct FlashOutcome {
         description = "Which aircastd the card runs: the newest from the image's apt channel (stable, or testing for a beta image), installed on first boot if it's newer than the image's, or the version built into the image."
     )]
     pub aircastd: String,
+    #[schemars(description = "What happened to each extension that was asked for.")]
+    pub extensions: Vec<String>,
 }
 
 const HOSTNAME_RULE: &str = "Use only lowercase letters, numbers and hyphens in the hostname";
@@ -239,10 +251,10 @@ pub fn problems(request: &FlashRequest, detected_keys: usize) -> Vec<String> {
             .filter(|t| t.user.as_deref().unwrap_or("").trim().is_empty())
             .map(|_| "A Headscale API key needs the user the drone joins as".to_string()),
         (request.fight_mode && tailnet.is_none() && !request.rejoins_tailnet).then(|| {
-            "Fight mode needs a tailnet pre-auth key — the tailnet is the only way in".to_string()
+            "No-trace mode needs a tailnet pre-auth key — the tailnet is the only way in".to_string()
         }),
         (request.fight_mode && request.ssh.is_none() && detected_keys != 1).then(|| {
-            "Fight mode needs an SSH key or a device password — pass one, or turn SSH off; the image's default login would stay on"
+            "No-trace mode needs an SSH key or a device password — pass one, or turn SSH off; the image's default login would stay on"
                 .to_string()
         }),
         request
@@ -315,7 +327,7 @@ pub fn check_image(request: &FlashRequest, release: &Release) -> Result<(), Stri
         true => {
             let (major, minor, patch) = CARD_FLAGS_MIN_IMAGE;
             Err(format!(
-                "Fight mode and disk encryption need Aircast OS v{major}.{minor}.{patch} or newer — {} would ignore them. Pick a newer release (see `releases`)",
+                "No-trace mode and disk encryption need Aircast OS v{major}.{minor}.{patch} or newer — {} would ignore them. Pick a newer release (see `releases`)",
                 release.version
             ))
         }
@@ -578,7 +590,7 @@ pub fn apply_backup(request: FlashRequest) -> (FlashRequest, Vec<String>) {
         }) => with_card(request, &card, &hostname),
         Some(_) => (
             request,
-            vec!["nothing — it doesn't record fight mode, encryption or remote access; set them yourself".to_string()],
+            vec!["nothing — it doesn't record no-trace mode, encryption or remote access; set them yourself".to_string()],
         ),
         None => (request, Vec::new()),
     }
@@ -632,7 +644,7 @@ fn with_card(
         rejoins.then(|| {
             format!("remote access — {host} rejoins the tailnet as the same node, no key written")
         }),
-        fight.then(|| "fight mode".to_string()),
+        fight.then(|| "no-trace mode".to_string()),
         password.then(|| {
             "SSH password login — set a device password, an SSH key or SSH off".to_string()
         }),
@@ -728,12 +740,27 @@ pub async fn run(
         restore,
         cloud_enroll: None,
         aircastd: None,
+        extensions: Vec::new(),
         init_format: InitFormat::CloudInit,
     };
 
+    let rejoining = (request.rejoins_tailnet
+        && flasher_ops::extensions::offers_remote_access(&prepared.image).await)
+        .then(|| flasher_ops::extensions::REMOTE_ACCESS.to_string());
+    let extensions: Vec<String> = request
+        .extensions
+        .iter()
+        .cloned()
+        .chain(rejoining)
+        .collect();
+
     let mut trace = FlashTrace::default();
-    let aircastd = flasher_ops::flash::flash_image(
+    let written = flasher_ops::flash::flash_image(
         &config,
+        &flasher_ops::extensions::Picks {
+            ids: extensions,
+            settings: request.extension_settings.clone(),
+        },
         &prepared.image,
         &prepared.card.path,
         cancel,
@@ -750,7 +777,15 @@ pub async fn run(
         ssh: ssh_summary,
         recovery_file: request.encryption.as_ref().map(|e| e.recovery_file.clone()),
         from_backup: Vec::new(),
-        aircastd: aircastd.to_string(),
+        aircastd: written.aircastd.to_string(),
+        extensions: written
+            .extensions
+            .iter()
+            .map(|extension| match &extension.skipped {
+                None => format!("{}, installed on first boot", extension.name),
+                Some(why) => format!("{} was not added: {why}", extension.name),
+            })
+            .collect(),
     })
 }
 
@@ -811,7 +846,7 @@ mod tests {
         assert!(found.iter().any(|p| p.contains("card")));
         assert!(found.iter().any(|p| p == HOSTNAME_RULE));
         assert!(found.iter().any(|p| p.contains("8–63")));
-        assert!(found.iter().any(|p| p.contains("Fight mode needs")));
+        assert!(found.iter().any(|p| p.contains("No-trace mode needs")));
     }
 
     #[test]
@@ -1098,7 +1133,7 @@ mod tests {
             0
         )
         .iter()
-        .any(|p| p.contains("Fight mode needs a tailnet")));
+        .any(|p| p.contains("No-trace mode needs a tailnet")));
     }
 
     #[test]

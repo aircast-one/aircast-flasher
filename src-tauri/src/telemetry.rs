@@ -347,6 +347,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         }
     }
@@ -385,6 +386,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::FirstRun,
         });
         let json = serde_json::to_string(&facts).expect("serialize");
@@ -406,6 +408,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         });
         assert!(!facts.hostname);
@@ -426,6 +429,7 @@ mod tests {
             restore: None,
             cloud_enroll: None,
             aircastd: None,
+            extensions: Vec::new(),
             init_format: InitFormat::CloudInit,
         });
         assert_eq!(facts.remote, "tailscale");

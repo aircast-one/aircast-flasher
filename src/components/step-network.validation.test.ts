@@ -6,6 +6,7 @@ import {
   fightModeUnreachable,
   isInvalidWifiPassword,
   isWeakDevicePassword,
+  joinsOpenNetwork,
   keyProviderMismatch,
   listsNetwork,
   networkChoices,
@@ -44,6 +45,14 @@ test("an open network needs no password", () => {
   assert.equal(isInvalidWifiPassword(""), false);
 });
 
+test("an empty password is called out only for a WiFi the drone will join", () => {
+  const wifi = { noWifi: false, ssid: "home", password: "" };
+  assert.equal(joinsOpenNetwork(wifi), true);
+  assert.equal(joinsOpenNetwork({ ...wifi, password: "hunter22" }), false);
+  assert.equal(joinsOpenNetwork({ ...wifi, ssid: " " }), false);
+  assert.equal(joinsOpenNetwork({ ...wifi, noWifi: true }), false);
+});
+
 test("rejects passphrases WPA cannot hold", () => {
   assert.equal(isInvalidWifiPassword("short"), true);
   assert.equal(isInvalidWifiPassword("z".repeat(64)), true);
@@ -71,7 +80,7 @@ test("SSH starts off unless this computer has a key to install", () => {
   assert.equal(defaultSshMode("ssh-ed25519 AAAA me@host"), "key-only");
 });
 
-test("fight mode takes a longer device password, and never the default", () => {
+test("no-trace mode takes a longer device password, and never the default", () => {
   assert.equal(isWeakDevicePassword("", false), false);
   assert.equal(isWeakDevicePassword("drone-p1", false), false);
   assert.equal(isWeakDevicePassword("", true), true);
@@ -80,7 +89,7 @@ test("fight mode takes a longer device password, and never the default", () => {
   assert.equal(isWeakDevicePassword("drone-pass12", true), false);
 });
 
-test("fight mode is unreachable until the drone joins a tailnet", () => {
+test("no-trace mode is unreachable until the drone joins a tailnet", () => {
   assert.equal(fightModeUnreachable(false, "", ""), false);
   assert.equal(fightModeUnreachable(true, "", ""), true);
   assert.equal(fightModeUnreachable(true, "  ", ""), true);

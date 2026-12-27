@@ -293,7 +293,8 @@ fn channel_host(channel: &str) -> Result<&'static str, String> {
 
 async fn fetch_releases(channel: &str, board: &Board) -> Result<ReleasesResponse, String> {
     let host = channel_host(channel)?;
-    let url = format!("https://{host}/{}/releases.json", board.catalog);
+    let base = std::env::var("AIRCAST_DOWNLOADS_URL").unwrap_or_else(|_| format!("https://{host}"));
+    let url = format!("{base}/{}/releases.json", board.catalog);
     let response = http()
         .get(&url)
         .send()

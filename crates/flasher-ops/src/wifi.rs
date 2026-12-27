@@ -67,6 +67,46 @@ pub async fn test_wifi(ssid: &str, password: &str) -> Result<String, String> {
     }
 }
 
+pub async fn saved_wifi_password(ssid: &str) -> Result<String, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let name = ssid.to_string();
+        let found = tokio::task::spawn_blocking(move || {
+            security_framework::passwords::get_generic_password("AirPort", &name)
+        })
+        .await
+        .map_err(|e| format!("Couldn't ask the Keychain: {e}"))?;
+        keychain_answer(ssid, found.map_err(|e| (e.code(), e.to_string())))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = ssid;
+        Err("Reading a saved WiFi password works only on a Mac.".to_string())
+    }
+}
+
+#[cfg(any(target_os = "macos", test))]
+fn keychain_answer(ssid: &str, found: Result<Vec<u8>, (i32, String)>) -> Result<String, String> {
+    const NOT_FOUND: i32 = -25300;
+    const CANCELLED: i32 = -128;
+    const DENIED: i32 = -25293;
+    match found {
+        Ok(password) => String::from_utf8(password)
+            .ok()
+            .filter(|p| !p.is_empty())
+            .ok_or_else(|| format!("This Mac has no usable password for {ssid}. Type it instead.")),
+        Err((NOT_FOUND, _)) => Err(format!(
+            "This Mac has no saved password for {ssid}. Type it instead."
+        )),
+        Err((CANCELLED | DENIED, _)) => {
+            Err("macOS didn't share the password. Try again and allow it, or type it.".into())
+        }
+        Err((_, detail)) => Err(format!(
+            "Couldn't read the password from the Keychain ({detail}). Type it instead."
+        )),
+    }
+}
+
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
 const TEST_PROFILE: &str = "aircast-flasher-test";
 
@@ -634,6 +674,21 @@ mod tests {
             ),
             Err("home refused this computer — check the password. (-3905  The operation couldn’t be completed.)".into())
         );
+    }
+
+    #[test]
+    fn keychain_answer_keeps_the_password_exact_and_explains_a_refusal() {
+        assert_eq!(
+            keychain_answer("home", Ok(b" pass word ".to_vec())),
+            Ok(" pass word ".into())
+        );
+        let why = |code| keychain_answer("home", Err((code, "odd".into()))).unwrap_err();
+        assert!(why(-25300).contains("no saved password for home"));
+        assert!(why(-128).contains("didn't share"));
+        assert!(why(-25293).contains("didn't share"));
+        assert!(why(-1).contains("(odd)"));
+        assert!(keychain_answer("home", Ok(vec![])).is_err());
+        assert!(keychain_answer("home", Ok(vec![0xff])).is_err());
     }
 
     #[test]

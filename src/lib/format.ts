@@ -3,7 +3,7 @@ export function formatBytes(bytes: number): string {
   const gb = bytes / 1000 / 1000 / 1000;
   if (gb >= 1) return `${gb.toFixed(gb >= 10 ? 0 : 1)} GB`;
   const mb = bytes / 1000 / 1000;
-  return `${mb.toFixed(0)} MB`;
+  return mb < 1 ? `${Math.ceil(bytes / 1000)} kB` : `${mb.toFixed(0)} MB`;
 }
 
 export function formatDate(iso: string): string {

@@ -162,6 +162,17 @@ impl Flasher {
     }
 
     #[tool(
+        description = "List the extensions a card can carry for an Aircast OS version: the id to pass in flash_card's extensions, name, summary, size in bytes, whether the drone needs internet to finish installing it, the author and permissions of a community extension, and under setup the settings that extension_settings can give it."
+    )]
+    async fn list_extensions(
+        &self,
+        Parameters(p): Parameters<DownloadParams>,
+    ) -> Result<String, String> {
+        let release = request::pick_release(p.release.as_deref(), p.channel, p.board).await?;
+        json(&flasher_ops::extensions::list(&release.version).await?)
+    }
+
+    #[tool(
         description = "List the removable SD cards this computer can write, with their disk paths."
     )]
     async fn list_cards(&self) -> Result<String, String> {
@@ -188,7 +199,7 @@ impl Flasher {
     }
 
     #[tool(
-        description = "Erase an SD card, write Aircast OS (or a local image) and configure WiFi, hostname, SSH, tailnet, disk encryption, fight mode and a settings restore. Cards with Aircast OS v0.4.0-beta.4 or newer also get the newest aircastd from the image's apt channel; the result's aircastd says which version the card runs. Takes a few minutes and asks for an administrator password unless the server runs as root."
+        description = "Erase an SD card, write Aircast OS (or a local image) and configure WiFi, hostname, SSH, tailnet, disk encryption, no-trace mode and a settings restore. Cards with Aircast OS v0.4.0-beta.4 or newer also get the newest aircastd from the image's apt channel; the result's aircastd says which version the card runs. Takes a few minutes and asks for an administrator password unless the server runs as root."
     )]
     async fn flash_card(
         &self,
@@ -286,7 +297,7 @@ impl Flasher {
     }
 
     #[tool(
-        description = "Save a drone's settings on this computer: Wi-Fi, cloud link, tailnet identity and the rest aircastd keeps. Works over the tailnet, so fight-mode drones too. Returns the backup id for flash_card's restore."
+        description = "Save a drone's settings on this computer: Wi-Fi, cloud link, tailnet identity and the rest aircastd keeps. Works over the tailnet, so no-trace drones too. Returns the backup id for flash_card's restore."
     )]
     async fn backup_device(
         &self,
@@ -296,7 +307,7 @@ impl Flasher {
     }
 
     #[tool(
-        description = "List the settings backups saved on this computer, newest first. card is what the backup records about the card itself (fight mode, SSH password login, encryption key servers, control server, whether it holds the tailnet node); null when the backup predates that."
+        description = "List the settings backups saved on this computer, newest first. card is what the backup records about the card itself (no-trace mode, SSH password login, encryption key servers, control server, whether it holds the tailnet node); null when the backup predates that."
     )]
     async fn list_backups(&self) -> Result<String, String> {
         json(&flasher_ops::backup::list(

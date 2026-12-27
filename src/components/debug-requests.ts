@@ -4,7 +4,7 @@ import type { FlashProgressState, SourceKind } from "./wizard-types.ts";
 export type DebugRequest = Readonly<Record<string, unknown>>;
 export type DebugReply = Readonly<Record<string, unknown>>;
 
-export const DEBUG_PAGES = ["os", "network", "access", "storage", "devices", "cloud"] as const;
+export const DEBUG_PAGES = ["os", "network", "access", "extensions", "storage", "devices", "cloud"] as const;
 export type DebugPage = (typeof DEBUG_PAGES)[number];
 
 const TEXT_FIELDS = ["hostname", "ssid", "wifiPassword", "authKey", "devicePassword"] as const;

@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   NO_MARKS,
   backupMarks,
+  backupToKeepName,
   cardPreset,
   droneBackups,
   onlineNow,
@@ -32,7 +33,7 @@ const plain: BackupCard = {
   tailnetNode: false,
 };
 
-test("a backup's card presets fight mode, password login, encryption and the server", () => {
+test("a backup's card presets no-trace mode, password login, encryption and the server", () => {
   assert.deepEqual(cardPreset(card), {
     fightMode: true,
     remoteAccess: true,
@@ -146,22 +147,38 @@ test("backups group into one row per drone, newest first within it", () => {
 
 test("a restore asks for the drone first, then same or new", () => {
   assert.deepEqual(restoreProblems(null, saved), []);
-  assert.deepEqual(restoreProblems({ backup: null, sameDrone: null }, saved), [
+  assert.deepEqual(restoreProblems({ backup: null, sameDrone: null, nameOnly: false }, saved), [
     {
       field: "restore-drone",
       message: "Pick the drone whose backup goes on this card",
     },
   ]);
   assert.equal(
-    restoreProblems({ backup: "gone-1", sameDrone: true }, saved)[0].field,
+    restoreProblems({ backup: "gone-1", sameDrone: true, nameOnly: false }, saved)[0].field,
     "restore-drone",
   );
   assert.equal(
-    restoreProblems({ backup: saved[1].id, sameDrone: null }, saved)[0].field,
+    restoreProblems({ backup: saved[1].id, sameDrone: null, nameOnly: false }, saved)[0].field,
     "restore-same-drone",
   );
   assert.deepEqual(
-    restoreProblems({ backup: saved[1].id, sameDrone: false }, saved),
+    restoreProblems({ backup: saved[1].id, sameDrone: false, nameOnly: false }, saved),
     [],
   );
+});
+
+test("a taken name is kept by the newest backup that holds its tailnet identity", () => {
+  const backup = (id: string, on: BackupCard | null): Backup => ({
+    id,
+    hostname: "pi4",
+    created: "2026-12-24T14:05:21Z",
+    card: on,
+  });
+  assert.equal(
+    backupToKeepName("PI4", [backup("new", card), backup("old", card)])?.id,
+    "new",
+  );
+  assert.equal(backupToKeepName("pi4", [backup("new", plain)]), null);
+  assert.equal(backupToKeepName("pi4", [backup("new", null)]), null);
+  assert.equal(backupToKeepName("falcon", [backup("new", card)]), null);
 });
