@@ -113,10 +113,10 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   answered, and the screen shows and opens that IP, not the `.local` name.
 - **Remote access after boot** — leave the key blank and the device can sign
   itself in instead. Once found on the LAN, `tailscale_login` asks the drone's
-  `/api/v1/setup` which extension gives it remote access and POSTs to that
+  `/api/v1/roles` which extension gives it remote access and POSTs to that
   extension's `/remote/connection` (aircastd before 1.1.0:
   `/api/v1/tailscale/connection`), which hands back a sign-in URL; the flasher opens it in the system
-  browser and then polls `tailscale_status` until the device reports the join.
+  browser and then polls that extension until it reports the join.
   Offered only over the LAN — on the device's own hotspot neither side has
   internet, so the screen says to put the device on WiFi first.
 - **The tailnet itself** — `tailscale status --json` also returns every peer,
