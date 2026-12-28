@@ -1095,6 +1095,9 @@ describe("flasher wizard", () => {
       expect.stringContaining("4G modem: fill in APN"),
     );
     await $('[id="@aircast/modem-apn"]').setValue("web.magticom.ge");
+    await expect($('[id="@aircast/modem-pin"]')).not.toBeDisplayed();
+    await $('[id="@aircast/modem-advanced"] summary').click();
+    await expect($('[id="@aircast/modem-pin"]')).toBeDisplayed();
     await expect($('[id="@aircast/modem-pin"]')).toHaveAttribute("type", "password");
     await $('[id="@aircast/modem-pin"]').setValue("4821");
     await expect($('[id="@aircast/modem-metered"]')).toHaveText(

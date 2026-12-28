@@ -81,6 +81,22 @@ export function setupValue(
   return usable ? value : field.value;
 }
 
+export function optionalSummary(
+  fields: SetupField[],
+  saved: Record<string, string> | undefined,
+): string {
+  return fields
+    .map((field) => {
+      const value = setupValue(field, saved);
+      const shown =
+        field.options.find((option) => option.value === value)?.label ?? value;
+      return value === field.value || field.type === "password"
+        ? field.label
+        : `${field.label}: ${shown}`;
+    })
+    .join(", ");
+}
+
 const setups = (offers: ExtensionOffer[] | undefined, picked: string[]) =>
   (offers ?? []).filter(
     (offer) => offer.setup.length > 0 && picked.includes(offer.id),

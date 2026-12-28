@@ -91,7 +91,8 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   empty until the channel's aircastd carries `Provides: aircast-card-extensions`. A
   pick that can't be downloaded or doesn't
   fit is named on the result screen; the flash never fails over it.
-  A manifest can list settings under `setup`; the step shows them under the pick
+  A manifest can list settings under `setup`; the step shows the required
+  ones under the pick and folds the rest under **Advanced**,
   and anything changed goes to `aircast-extensions/<package>.json`, which aircastd
   hands to the extension after installing it and then deletes from the card.
   Tailscale is one of these extensions, so its key, control server and tailnet
