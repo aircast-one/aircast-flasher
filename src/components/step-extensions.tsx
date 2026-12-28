@@ -342,8 +342,7 @@ export function StepExtensions({
           </div>
         ) : offers.length === 0 ? (
           <p className="rounded-xl border border-border p-4 text-sm">
-            There are no extensions for this image yet. You can add them later on
-            the drone&apos;s Extensions page.
+            There are no extensions for this board yet.
           </p>
         ) : (
           <>
