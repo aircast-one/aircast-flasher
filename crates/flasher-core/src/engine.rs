@@ -370,7 +370,7 @@ pub fn image_partitions(image: &mut (impl Read + Seek)) -> Result<Vec<ImageParti
 }
 
 fn is_fat(sys: u8) -> bool {
-    matches!(sys, 0x01 | 0x04 | 0x06 | 0x0b | 0x0c | 0x0e)
+    matches!(sys, 0x01 | 0x04 | 0x06 | 0x0b | 0x0c | 0x0e | 0xea)
 }
 
 fn read_full(r: &mut dyn Read, buf: &mut [u8]) -> std::io::Result<usize> {
@@ -489,13 +489,21 @@ mod tests {
     const IMAGE_SECTORS: u32 = PART_START_SECTOR + FAT_SECTORS + 2048;
 
     fn mbr_table(image: &mut [u8]) {
+        mbr_table_of_type(image, 0x0c);
+    }
+
+    fn boot_loader_mbr_table(image: &mut [u8]) {
+        mbr_table_of_type(image, 0xea);
+    }
+
+    fn mbr_table_of_type(image: &mut [u8], sys: u8) {
         let mut cursor = Cursor::new(vec![0u8; image.len()]);
         let mut mbr =
             MBR::new_from(&mut cursor, SECTOR as u32, [0x12, 0x34, 0x56, 0x78]).expect("new MBR");
         mbr[1] = mbrman::MBRPartitionEntry {
             boot: 0,
             first_chs: mbrman::CHS::empty(),
-            sys: 0x0c,
+            sys,
             last_chs: mbrman::CHS::empty(),
             starting_lba: PART_START_SECTOR,
             sectors: FAT_SECTORS,
@@ -926,6 +934,18 @@ mod tests {
 
         let written = device.into_bytes();
         let user = read_fat_file(&written, "user-data").expect("user-data exists");
+        assert!(user.contains("hostname: aircast"));
+    }
+
+    #[test]
+    fn a_boot_loader_mbr_partition_gets_customized() {
+        let mut device = MemDevice {
+            cur: Cursor::new(build_image_with(boot_loader_mbr_table)),
+        };
+
+        customize_image(&mut device, &cloud_init_config()).expect("customize image");
+
+        let user = read_fat_file(&device.into_bytes(), "user-data").expect("user-data exists");
         assert!(user.contains("hostname: aircast"));
     }
 
