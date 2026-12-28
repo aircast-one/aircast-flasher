@@ -2,8 +2,6 @@ use serde::Deserialize;
 
 use crate::extensions::{community_package, ExtensionOffer, ON_EVERY_IMAGE};
 
-const MAX_ZIP: u64 = 50 << 20;
-
 #[derive(Deserialize)]
 struct Catalog {
     extensions: Vec<Entry>,
@@ -47,7 +45,6 @@ pub fn community(catalog: &str) -> Result<Vec<ExtensionOffer>, String> {
                     && semver::Version::parse(&entry.version).is_ok()
                     && entry.sha256.len() == 64
                     && entry.sha256.bytes().all(|b| b.is_ascii_hexdigit())
-                    && entry.size <= MAX_ZIP
             })
             .map(|entry| ExtensionOffer {
                 needs_internet: entry
@@ -114,7 +111,6 @@ mod tests {
             serde_json::json!({ "id": "@aircast/flightlog", "package": "aircast-flightlog" }),
             serde_json::json!({ "version": "../1" }),
             serde_json::json!({ "sha256": "abc" }),
-            serde_json::json!({ "size": MAX_ZIP + 1 }),
         ]
         .into_iter()
         .for_each(|changes| {
