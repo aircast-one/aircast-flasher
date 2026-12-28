@@ -427,7 +427,7 @@ async fn flash(args: &FlashArgs, json: bool) -> Result<(), String> {
     }
     let image_name = release
         .as_ref()
-        .map(|r| r.version.as_str())
+        .map(|r| r.image.filename.as_str())
         .or(request.image.as_deref())
         .unwrap_or_default();
     eprintln!(
@@ -662,7 +662,7 @@ async fn run(cli: Cli) -> Result<(), String> {
         } => {
             let release =
                 request::pick_release(release.as_deref(), channel.clone(), board.clone()).await?;
-            let listing = flasher_ops::extensions::list(&release.version).await?;
+            let listing = flasher_ops::extensions::list(&release.image.filename).await?;
             if let Some(why) = &listing.store_problem {
                 eprintln!("Community extensions aren't listed: {why}");
             }

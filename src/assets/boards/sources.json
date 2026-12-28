@@ -11,6 +11,10 @@
     "page": "https://docs.banana-pi.org/en/BPI-M2S/Photo_BPI-M2S",
     "image": "https://docs.banana-pi.org/bpi-m2s/banana_pi_bpi-m2s_1.jpg"
   },
+  "bananapim2zero": {
+    "page": "https://docs.banana-pi.org/en/BPI-M2_Zero/Photo_BPI-M2_Zero",
+    "image": "https://docs.banana-pi.org/bpi-m2zero/banana_pi_bpi-m2_zero_1.jpg"
+  },
   "bananapim4berry": {
     "page": "https://docs.banana-pi.org/en/BPI-M4_Berry/Photo_BPI-M4_Berry",
     "image": "https://docs.banana-pi.org/bpi-m4berry/banana_pi_bpi-m4_berry_1.jpg"

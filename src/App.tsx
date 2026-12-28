@@ -614,7 +614,7 @@ function App() {
   const aircastdImage =
     sourceKind === "aircast"
       ? chosen
-        ? (release?.version ?? null)
+        ? (release?.image.filename ?? null)
         : null
       : localFileName;
   const aircastdQuery = useQuery({

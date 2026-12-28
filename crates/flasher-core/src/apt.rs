@@ -29,7 +29,7 @@ pub fn newest(index: &str, usable: impl Fn(&Deb) -> bool) -> Vec<Deb> {
         .lines()
         .collect::<Vec<_>>()
         .split(|line| line.trim().is_empty())
-        .filter_map(arm64)
+        .filter_map(deb)
         .filter(usable)
         .collect();
     all.iter()
@@ -41,14 +41,14 @@ pub fn newest(index: &str, usable: impl Fn(&Deb) -> bool) -> Vec<Deb> {
         .collect()
 }
 
-fn arm64(stanza: &[&str]) -> Option<Deb> {
+fn deb(stanza: &[&str]) -> Option<Deb> {
     let fields: HashMap<String, String> = stanza
         .iter()
         .filter(|line| !line.starts_with([' ', '\t']))
         .filter_map(|line| line.split_once(':'))
         .map(|(key, value)| (key.to_string(), value.trim().to_string()))
         .collect();
-    ["arm64", "all"]
+    ["arm64", "armhf", "all"]
         .contains(&fields.get("Architecture")?.as_str())
         .then_some(())?;
     let name = fields

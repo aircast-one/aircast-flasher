@@ -169,7 +169,7 @@ impl Flasher {
         Parameters(p): Parameters<DownloadParams>,
     ) -> Result<String, String> {
         let release = request::pick_release(p.release.as_deref(), p.channel, p.board).await?;
-        json(&flasher_ops::extensions::list(&release.version).await?)
+        json(&flasher_ops::extensions::list(&release.image.filename).await?)
     }
 
     #[tool(

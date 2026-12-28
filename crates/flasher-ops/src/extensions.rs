@@ -4,6 +4,7 @@ use flasher_core::aircastd::{channel, takes_extensions};
 use serde::Serialize;
 use std::collections::BTreeMap;
 
+use crate::releases::{architecture, ARM64};
 use flasher_core::extensions::{
     card_file, card_settings, community_package, fight_mode_needs_it, offers, CardFile, SetupValues,
 };
@@ -28,9 +29,15 @@ pub async fn list(image: &str) -> Result<Listing, String> {
     let Some(channel) = channel(image).filter(|_| takes_extensions(image)) else {
         return Ok(Listing::default());
     };
+    let architecture = architecture(image);
+    let community = async {
+        match architecture {
+            ARM64 => crate::store::community().await,
+            _ => Ok(Vec::new()),
+        }
+    };
     let (index, community) =
-        futures_util::future::join(crate::aircastd::index(channel), crate::store::community())
-            .await;
+        futures_util::future::join(crate::aircastd::index(channel, architecture), community).await;
     Ok(listing(offers(&index?), community))
 }
 
