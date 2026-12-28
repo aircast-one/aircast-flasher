@@ -4,6 +4,7 @@ import { test } from "node:test";
 import {
   foundOffers,
   missingSettings,
+  optionalSummary,
   pickedExtensions,
   isPassword,
   pickedSettings,
@@ -166,6 +167,19 @@ test("a required setting is asked for only while its extension is picked", () =>
   assert.deepEqual(
     missing(["@aircast/modem"], withSetting({}, "@aircast/modem", "apn", "web")),
     [],
+  );
+});
+
+test("folded settings show only what was changed, and never a password", () => {
+  const fields = [
+    field("apn"),
+    modem.setup[1],
+    field("pin", { type: "password" }),
+  ];
+  assert.equal(optionalSummary(fields, undefined), "APN, METERED, PIN");
+  assert.equal(
+    optionalSummary(fields, { apn: "web", metered: "yes", pin: "4821" }),
+    "APN: web, METERED: Metered, PIN",
   );
 });
 

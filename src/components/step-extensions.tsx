@@ -3,6 +3,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Check, LoaderCircle, Puzzle, Search } from "lucide-react";
 
 import { StepShell, focusField } from "@/components/step-shell";
+import { AdvancedSection } from "@/components/advanced-section";
 import { SettingCard } from "@/components/setting-card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -24,6 +25,7 @@ import {
   foundOffers,
   isRecommended,
   missingSettings,
+  optionalSummary,
   setupFieldId,
   setupValue,
   sortOffers,
@@ -186,6 +188,17 @@ function OfferCard({
   onSetting: (field: string, value: string) => void;
   children: ReactNode;
 }) {
+  const mustFill = offer.setup.filter((field) => field.required);
+  const optional = offer.setup.filter((field) => !field.required);
+  const setupInput = (field: SetupField) => (
+    <SetupInput
+      key={field.name}
+      id={setupFieldId(offer.id, field.name)}
+      field={field}
+      value={setupValue(field, saved)}
+      onChange={(value) => onSetting(field.name, value)}
+    />
+  );
   return (
     <SettingCard
       icon={<OfferIcon svg={offer.icon} />}
@@ -226,16 +239,21 @@ function OfferCard({
       {picked && (children || offer.author !== null || offer.setup.length > 0) ? (
         <>
           {offer.author === null ? null : <Permissions offer={offer} />}
-          {offer.setup.map((field) => (
-            <SetupInput
-              key={field.name}
-              id={setupFieldId(offer.id, field.name)}
-              field={field}
-              value={setupValue(field, saved)}
-              onChange={(value) => onSetting(field.name, value)}
-            />
-          ))}
+          {mustFill.map(setupInput)}
           {children}
+          {optional.length === 0 ? null : (
+            <AdvancedSection
+              id={`${offer.id}-advanced`}
+              forceOpen={false}
+              summary={
+                <span className="min-w-0 truncate font-normal">
+                  · {optionalSummary(optional, saved)}
+                </span>
+              }
+            >
+              {optional.map(setupInput)}
+            </AdvancedSection>
+          )}
         </>
       ) : null}
     </SettingCard>
