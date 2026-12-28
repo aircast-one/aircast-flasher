@@ -1248,7 +1248,7 @@ describe("flasher wizard", () => {
 
     await onExtensionsStep();
     await expect(
-      $("p*=There are no extensions for this image yet"),
+      $("p*=There are no extensions for this board yet"),
     ).toBeDisplayed();
     await saveShot("m2-zero-extensions");
 

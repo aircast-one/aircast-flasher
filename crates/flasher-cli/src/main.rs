@@ -670,7 +670,7 @@ async fn run(cli: Cli) -> Result<(), String> {
             match json {
                 true => print_json(&listing),
                 false if offers.is_empty() => tell(format!(
-                    "Aircast OS {} can't take extensions from the card",
+                    "There are no extensions to put on a card with Aircast OS {} for this board",
                     release.version
                 )),
                 false => say(offers
