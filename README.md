@@ -72,8 +72,9 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   is never written — only the derived WPA-PSK.
 - **Newest aircastd on every card** — for Aircast OS v0.4.0-beta.4 and newer,
   the Flasher reads the image's aircastd apt channel (`stable`, or `testing`
-  for a beta; `https://apt.aircast.one/aircastd/dists/<channel>/main/binary-arm64/Packages`),
-  downloads the newest arm64 .deb into its cache (keyed by version and hash),
+  for a beta; `https://apt.aircast.one/aircastd/dists/<channel>/main/binary-<arch>/Packages`,
+  where the arch is `arm64`, or `armhf` for the 32-bit Banana Pi BPI-M2 Zero),
+  downloads the newest .deb into its cache (keyed by version and hash),
   checks its SHA-256 against the index and writes `aircast-update/aircastd.deb`
   plus `aircastd.deb.sha256` to the boot partition after the image is verified.
   The image installs it on first boot only if it's newer than its own. Offline,

@@ -11,10 +11,10 @@ fn apt() -> String {
     std::env::var("AIRCAST_APT_URL").unwrap_or_else(|_| APT.to_string())
 }
 
-pub(crate) async fn index(channel: &str) -> Result<String, String> {
+pub(crate) async fn index(channel: &str, architecture: &str) -> Result<String, String> {
     let response = http()
         .get(format!(
-            "{}/dists/{channel}/main/binary-arm64/Packages",
+            "{}/dists/{channel}/main/binary-{architecture}/Packages",
             apt()
         ))
         .send()
@@ -22,7 +22,7 @@ pub(crate) async fn index(channel: &str) -> Result<String, String> {
         .map_err(|_| "couldn't reach apt.aircast.one".to_string())?;
     if !response.status().is_success() {
         return Err(format!(
-            "apt.aircast.one has no {channel} aircastd (HTTP {})",
+            "apt.aircast.one has no {channel} {architecture} aircastd (HTTP {})",
             response.status().as_u16()
         ));
     }
@@ -36,9 +36,10 @@ pub async fn newest(image: &str) -> Result<Option<AircastdPackage>, String> {
     let Some(channel) = channel(image) else {
         return Ok(None);
     };
-    flasher_core::aircastd::newest(&index(channel).await?, image)
+    let architecture = crate::releases::architecture(image);
+    flasher_core::aircastd::newest(&index(channel, architecture).await?, image)
         .map(Some)
-        .ok_or_else(|| format!("apt.aircast.one has no arm64 aircastd in {channel}"))
+        .ok_or_else(|| format!("apt.aircast.one has no {architecture} aircastd in {channel}"))
 }
 
 pub async fn check(image: &str) -> AircastdOutcome {

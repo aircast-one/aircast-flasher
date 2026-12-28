@@ -1234,6 +1234,29 @@ describe("flasher wizard", () => {
     await expect($('[aria-label="Aircast OS version"]')).toBeDisplayed();
   });
 
+  it("offers a 32-bit board only what is built for it", async () => {
+    await backToStep("Operating system");
+    const boards = $('[aria-label="Board"]');
+    await boards.$("button*=Banana Pi").click();
+    const zero = $('[aria-label="Model"] [data-board="bananapim2zero"]');
+    await zero.click();
+    await expect(zero.$("img")).toBeDisplayed();
+    await expect($("button*=Aircast OS for Banana Pi BPI-M2 Zero")).toHaveText(
+      expect.stringContaining("aircast-bananapim2zero-v1.1.0.img.xz"),
+    );
+    await saveShot("m2-zero-board");
+
+    await onExtensionsStep();
+    await expect(
+      $("p*=There are no extensions for this image yet"),
+    ).toBeDisplayed();
+    await saveShot("m2-zero-extensions");
+
+    await backToStep("Operating system");
+    await boards.$("button*=Raspberry Pi").click();
+    await expect($('[aria-label="Aircast OS version"]')).toBeDisplayed();
+  });
+
   it("restores a saved backup onto the card, as the same drone or a new one", async () => {
     seedBackup();
     seedOtherDrone();

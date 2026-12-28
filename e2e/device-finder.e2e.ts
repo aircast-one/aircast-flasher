@@ -203,8 +203,9 @@ describe("device probing", () => {
   });
 
   it("reports a device that has not signed in yet", async () => {
-    const server = http.createServer((_req, res) => {
-      res.writeHead(200, { "content-type": "application/json" });
+    const server = http.createServer((req, res) => {
+      const known = req.url !== "/api/v1/roles";
+      res.writeHead(known ? 200 : 404, { "content-type": "application/json" });
       res.end(JSON.stringify({ loggedIn: false, backendState: "NeedsLogin" }));
     });
     await new Promise<void>((resolve) => {
@@ -244,8 +245,9 @@ describe("device probing", () => {
   });
 
   it("returns an empty URL when the device is already connected", async () => {
-    const server = http.createServer((_req, res) => {
-      res.writeHead(200, { "content-type": "application/json" });
+    const server = http.createServer((req, res) => {
+      const known = req.url !== "/api/v1/roles";
+      res.writeHead(known ? 200 : 404, { "content-type": "application/json" });
       res.end(JSON.stringify({ status: "already connected" }));
     });
     await new Promise<void>((resolve) => {

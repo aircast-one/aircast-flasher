@@ -18,7 +18,12 @@ pub struct Board {
     pub tested: bool,
     #[serde(skip)]
     catalog: &'static str,
+    #[serde(skip)]
+    architecture: &'static str,
 }
+
+pub(crate) const ARM64: &str = "arm64";
+const ARMHF: &str = "armhf";
 
 const fn armbian(
     id: &'static str,
@@ -37,6 +42,7 @@ const fn armbian(
         beta: true,
         tested: false,
         catalog,
+        architecture: ARM64,
     }
 }
 
@@ -50,6 +56,7 @@ pub const BOARDS: &[Board] = &[
         beta: false,
         tested: true,
         catalog: "lite",
+        architecture: ARM64,
     },
     armbian(
         "orangepi5",
@@ -270,6 +277,17 @@ pub const BOARDS: &[Board] = &[
         true,
         "bananapim64",
     ),
+    Board {
+        architecture: ARMHF,
+        ..armbian(
+            "bananapim2zero",
+            "Banana Pi BPI-M2 Zero",
+            "Banana Pi",
+            "Allwinner H2+",
+            true,
+            "bananapim2zero",
+        )
+    },
     armbian(
         "openstick-uz801",
         "OpenStick UZ801",
@@ -286,6 +304,14 @@ pub fn board(id: Option<&str>) -> Result<&'static Board, String> {
         let ids: Vec<_> = BOARDS.iter().map(|b| b.id).collect();
         format!("Unknown board: {id} (expected {})", ids.join("|"))
     })
+}
+
+pub(crate) fn architecture(image: &str) -> &'static str {
+    let file = image.rsplit(['/', '\\']).next().unwrap_or(image);
+    BOARDS
+        .iter()
+        .find(|b| file.starts_with(&format!("aircast-{}-v", b.catalog)))
+        .map_or(ARM64, |b| b.architecture)
 }
 
 fn channel_host(channel: &str) -> Result<&'static str, String> {
@@ -420,6 +446,27 @@ mod tests {
         assert_eq!(tested, ["radxa-zero3w"]);
         assert!(BOARDS[0].tested);
         assert_eq!(serde_json::to_value(BOARDS[1]).unwrap()["tested"], false);
+    }
+
+    #[test]
+    fn only_the_m2_zero_image_takes_32_bit_packages() {
+        let boards: Vec<_> = BOARDS
+            .iter()
+            .filter(|b| b.architecture == "armhf")
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(boards, ["bananapim2zero"]);
+        assert_eq!(
+            [
+                "/cache/images/aircast-bananapim2zero-v1.1.0-dev.1.img.xz",
+                r"C:\cache\aircast-bananapim2zero-v1.1.0.img.xz",
+                "aircast-bananapim4zero-v1.1.0.img.xz",
+                "aircast-lite-arm64-v1.1.0.img.xz",
+                "v1.1.0",
+            ]
+            .map(architecture),
+            ["armhf", "armhf", "arm64", "arm64", "arm64"]
+        );
     }
 
     #[test]

@@ -81,19 +81,40 @@ const INDEX = [
   deb({ Package: "tailscale", Version: "1.106.6", Size: "37900000" }),
 ].join("\n\n");
 
+const INDEX_32_BIT = deb({
+  Package: "aircastd",
+  Architecture: "armhf",
+  Version: "1.9.0",
+  Size: "12000000",
+  Provides: "aircast-card-extensions",
+});
+
 const REAL_DOWNLOADS = "https://downloads.aircast.one";
 
 async function releases(path: string): Promise<string> {
-  const source = path.startsWith("/openstick-uz801/")
+  const source = ["/openstick-uz801/", "/bananapim2zero/"].some((board) =>
+    path.startsWith(board),
+  )
     ? "/rock-5b/releases.json"
     : path;
   const catalog = await (await fetch(`${REAL_DOWNLOADS}${source}`)).json();
   const [newest] = catalog.releases;
+  const withExtensions = (id: string) => ({
+    ...newest,
+    version: "v1.1.0",
+    image: { ...newest.image, filename: `aircast-${id}-v1.1.0.img.xz` },
+  });
+  if (path.startsWith("/bananapim2zero/")) {
+    return JSON.stringify({
+      ...catalog,
+      releases: [withExtensions("bananapim2zero")],
+    });
+  }
   return JSON.stringify(
     path.startsWith("/lite/")
       ? {
           ...catalog,
-          releases: [{ ...newest, version: "v1.1.0" }, ...catalog.releases],
+          releases: [withExtensions("lite-arm64"), ...catalog.releases],
         }
       : catalog,
   );
@@ -110,6 +131,7 @@ export const startFakeApt = (): http.Server =>
         return;
       }
       const known = req.url?.endsWith("/Packages") ?? false;
-      res.writeHead(known ? 200 : 404).end(known ? INDEX : "");
+      const index = req.url?.includes("/binary-armhf/") ? INDEX_32_BIT : INDEX;
+      res.writeHead(known ? 200 : 404).end(known ? index : "");
     })
     .listen(FAKE_APT_PORT, "127.0.0.1");
