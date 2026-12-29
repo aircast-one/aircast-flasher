@@ -35,7 +35,7 @@ const offer = (id: string, name: string) => ({
   version: "1.0.0",
   size: 1,
   needsInternet: false,
-  author: null,
+  author: "Aircast",
   permissions: [],
   setup: [],
 });

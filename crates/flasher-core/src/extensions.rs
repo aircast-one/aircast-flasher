@@ -12,8 +12,19 @@ const OURS: &str = "aircast";
 
 const CARD_DIR: &str = "aircast-extensions";
 const CARD_SUPPORT: &str = "aircast-card-extensions";
-pub(crate) const ON_EVERY_IMAGE: [&str; 5] =
-    ["aircastd", "bash", "ca-certificates", "python3", "systemd"];
+const SENT_TO_THE_STORE: (&str, &str) = ("Aircast-Store", "yes");
+const ON_EVERY_IMAGE: [&str; 10] = [
+    "aircastd",
+    "bash",
+    "ca-certificates",
+    "dash",
+    "iproute2",
+    "iptables",
+    "libstdc++6",
+    "procps",
+    "python3",
+    "systemd",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -28,13 +39,11 @@ pub struct ExtensionOffer {
     pub version: String,
     pub size: u64,
     pub needs_internet: bool,
-    pub author: Option<String>,
+    pub author: String,
     pub permissions: Vec<String>,
     pub setup: Vec<SetupField>,
     #[serde(skip)]
     pub debs: Vec<Deb>,
-    #[serde(skip)]
-    pub zip_sha256: Option<String>,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -95,12 +104,11 @@ struct Manifest {
     #[serde(default)]
     icon: String,
     #[serde(default)]
+    author: String,
+    #[serde(default)]
+    permissions: Vec<String>,
+    #[serde(default)]
     setup: Vec<SetupField>,
-}
-
-pub fn community_package(id: &str) -> Option<String> {
-    let (owner, name) = id.strip_prefix('@')?.split_once('/')?;
-    (owner != OURS && is_name(owner) && is_name(name)).then(|| format!("ext-{owner}.{name}"))
 }
 
 fn public_name(package: &str) -> Option<String> {
@@ -111,36 +119,52 @@ fn public_name(package: &str) -> Option<String> {
     Some(format!("@{owner}/{name}"))
 }
 
-fn is_name(part: &str) -> bool {
-    part.starts_with(|c: char| c.is_ascii_lowercase())
-        && part.split('-').all(|word| {
-            !word.is_empty()
-                && word
-                    .bytes()
-                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit())
-        })
+pub fn offers(index: &str) -> Vec<ExtensionOffer> {
+    let debs = crate::apt::newest(index, |deb| {
+        deb.field("Aircast-Manifest").is_none() || sent_to_the_store(deb)
+    });
+    let supported = debs
+        .iter()
+        .any(|deb| deb.name == "aircastd" && deb.names("Provides").contains(&CARD_SUPPORT));
+    debs.iter()
+        .filter(|deb| supported && sent_to_the_store(deb))
+        .filter_map(|deb| offer(deb, &debs))
+        .collect()
 }
 
-pub fn offers(index: &str) -> Option<Vec<ExtensionOffer>> {
-    let debs = crate::apt::newest(index, |_| true);
-    debs.iter()
-        .any(|deb| deb.name == "aircastd" && deb.names("Provides").contains(&CARD_SUPPORT))
-        .then(|| debs.iter().filter_map(|deb| offer(deb, &debs)).collect())
+fn sent_to_the_store(deb: &Deb) -> bool {
+    let (field, yes) = SENT_TO_THE_STORE;
+    deb.field(field) == Some(yes)
+}
+
+fn needs(deb: &Deb) -> Vec<&str> {
+    deb.names("Depends")
+        .into_iter()
+        .filter(|name| !ON_EVERY_IMAGE.contains(name))
+        .collect()
+}
+
+fn with_needs(carried: Vec<Deb>, debs: &[Deb]) -> Vec<Deb> {
+    let has = |name: &str| carried.iter().any(|deb| deb.name == name);
+    let wanted: Vec<&str> = carried.iter().flat_map(needs).collect();
+    let more: Vec<Deb> = debs
+        .iter()
+        .filter(|deb| wanted.contains(&deb.name.as_str()) && !has(&deb.name))
+        .cloned()
+        .collect();
+    match more.is_empty() {
+        true => carried,
+        false => with_needs([carried, more].concat(), debs),
+    }
 }
 
 fn offer(deb: &Deb, debs: &[Deb]) -> Option<ExtensionOffer> {
     let manifest: Manifest = serde_json::from_str(deb.field("Aircast-Manifest")?).ok()?;
-    let needs: Vec<&str> = deb
-        .names("Depends")
-        .into_iter()
-        .filter(|name| !ON_EVERY_IMAGE.contains(name))
-        .collect();
-    let companions: Vec<Deb> = debs
+    let carried = with_needs(vec![deb.clone()], debs);
+    let needs_internet = carried
         .iter()
-        .filter(|other| needs.contains(&other.name.as_str()))
-        .cloned()
-        .collect();
-    let carried = [vec![deb.clone()], companions].concat();
+        .flat_map(needs)
+        .any(|name| !carried.iter().any(|deb| deb.name == name));
     Some(ExtensionOffer {
         id: public_name(&deb.name)?,
         package: deb.name.clone(),
@@ -150,12 +174,11 @@ fn offer(deb: &Deb, debs: &[Deb]) -> Option<ExtensionOffer> {
         icon: manifest.icon,
         version: deb.version.to_string(),
         size: carried.iter().map(|deb| deb.size).sum(),
-        needs_internet: carried.len() <= needs.len(),
-        author: None,
-        permissions: Vec::new(),
+        needs_internet,
+        author: manifest.author,
+        permissions: manifest.permissions,
         setup: manifest.setup,
         debs: carried,
-        zip_sha256: None,
     })
 }
 
@@ -253,13 +276,42 @@ mod tests {
         )
     }
 
+    fn extension(name: &str, version: &str, depends: &str, manifest: &str) -> String {
+        stanza(
+            name,
+            version,
+            &format!("Depends: {depends}\nAircast-Manifest: {manifest}\nAircast-Store: yes\n"),
+        )
+    }
+
     fn index(aircastd: &str) -> String {
         [
             stanza("aircastd", "1.1.0", aircastd),
-            stanza("aircast-flightlog", "1.0.0", "Depends: aircastd\nAircast-Manifest: {\"name\":\"Old\"}\n"),
-            stanza("aircast-flightlog", "1.0.1", "Depends: aircastd\nAircast-Manifest: {\"name\":\"Flight log\",\"summary\":\"Keeps flights.\",\"category\":\"Records\",\"icon\":\"<svg/>\"}\n"),
-            stanza("aircast-tailscale", "1.0.0", "Depends: aircastd, tailscale (>= 1.100)\nAircast-Manifest: {\"name\":\"Tailscale\"}\n"),
-            stanza("aircast-detect", "1.0.0~rc.4", "Depends: aircastd, python3, python3-opencv\nAircast-Manifest: {\"name\":\"Object detection\"}\n"),
+            extension("aircast-flightlog", "1.0.0", "aircastd", r#"{"name":"Old"}"#),
+            extension(
+                "aircast-flightlog",
+                "1.0.1",
+                "aircastd (>= 1.1.0~)",
+                r#"{"name":"Flight log","author":"Aircast","permissions":["Use the drone"],"icon":"<svg/>"}"#,
+            ),
+            stanza(
+                "aircast-flightlog",
+                "9.0.0",
+                "Depends: aircastd\nAircast-Manifest: {\"name\":\"Never sent\"}\n",
+            ),
+            extension(
+                "aircast-precision-landing",
+                "0.1.0",
+                "python3, aircast-fc-tools (>= 0.1.0~), aircastd",
+                r#"{"name":"Precision landing"}"#,
+            ),
+            extension("aircast-fc-tools", "0.1.0", "aircastd, tailscale", r#"{"name":"Tools"}"#),
+            extension(
+                "ext-jane.thermal-view",
+                "1.0.0",
+                "aircastd, python3-opencv",
+                r#"{"name":"Thermal view","author":"Jane Doe"}"#,
+            ),
             stanza("tailscale", "1.106.6", "Depends: iptables\n"),
             stanza("aircast-tool", "1.0.0", ""),
         ]
@@ -267,14 +319,15 @@ mod tests {
     }
 
     #[test]
-    fn the_newest_of_each_extension_is_offered_with_the_packages_it_needs() {
-        let offers = offers(&index("Provides: aircast-card-extensions\n")).unwrap();
-        let seen: Vec<(&str, &str, u64, bool)> = offers
+    fn every_author_s_newest_version_in_the_store_is_offered_with_all_it_needs() {
+        let offers = offers(&index("Provides: aircast-card-extensions\n"));
+        let seen: Vec<(&str, &str, &str, u64, bool)> = offers
             .iter()
             .map(|o| {
                 (
-                    o.name.as_str(),
+                    o.id.as_str(),
                     o.version.as_str(),
+                    o.author.as_str(),
                     o.size,
                     o.needs_internet,
                 )
@@ -283,25 +336,26 @@ mod tests {
         assert_eq!(
             seen,
             [
-                ("Flight log", "1.0.1", 1000, false),
-                ("Tailscale", "1.0.0", 2000, false),
-                ("Object detection", "1.0.0-rc.4", 1000, true),
+                ("@aircast/flightlog", "1.0.1", "Aircast", 1000, false),
+                ("@aircast/precision-landing", "0.1.0", "", 3000, false),
+                ("@aircast/fc-tools", "0.1.0", "", 2000, false),
+                ("@jane/thermal-view", "1.0.0", "Jane Doe", 1000, true),
             ]
         );
-        assert_eq!(
-            (offers[0].icon.as_str(), offers[1].icon.as_str()),
-            ("<svg/>", "")
-        );
+        assert_eq!(offers[0].permissions, ["Use the drone"]);
+        assert_eq!(offers[0].icon, "<svg/>");
         assert_eq!(
             offers[1]
                 .debs
                 .iter()
                 .map(|deb| card_file(&offers[1].package, &deb.name))
                 .collect::<Vec<_>>(),
-            ["aircast-tailscale.deb", "aircast-tailscale_tailscale.deb"]
+            [
+                "aircast-precision-landing.deb",
+                "aircast-precision-landing_aircast-fc-tools.deb",
+                "aircast-precision-landing_tailscale.deb"
+            ]
         );
-        assert_eq!(offers[1].id, REMOTE_ACCESS);
-        assert_eq!(offers[1].package, REMOTE_ACCESS_PACKAGE);
     }
 
     #[test]
@@ -312,11 +366,11 @@ mod tests {
             stanza(
                 "aircast-modem",
                 "1.0.0",
-                &format!("Aircast-Manifest: {manifest}\n"),
+                &format!("Aircast-Manifest: {manifest}\nAircast-Store: yes\n"),
             ),
         ]
         .join("\n");
-        let modem = offers(&index).unwrap().remove(0);
+        let modem = offers(&index).remove(0);
         let settings = |given: &[(&str, &str)]| {
             card_settings(
                 &modem,
@@ -361,27 +415,10 @@ mod tests {
             Some("@jane/hello-drone")
         );
         assert_eq!(public_name("tailscale"), None);
-        assert_eq!(
-            community_package("@jane/hello-drone").as_deref(),
-            Some("ext-jane.hello-drone")
-        );
-        [
-            "@aircast/siyi",
-            "ext-rtk",
-            "jane/hello",
-            "@jane",
-            "@jane/",
-            "@jane/../boot",
-            "@jane/a.b",
-            "@jane/a--b",
-            "@Jane/hello",
-        ]
-        .into_iter()
-        .for_each(|id| assert_eq!(community_package(id), None, "{id}"));
     }
 
     #[test]
     fn an_aircastd_that_cannot_install_from_the_card_gets_no_offers() {
-        assert_eq!(offers(&index("")), None);
+        assert_eq!(offers(&index("")), []);
     }
 }

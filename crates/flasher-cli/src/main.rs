@@ -662,13 +662,9 @@ async fn run(cli: Cli) -> Result<(), String> {
         } => {
             let release =
                 request::pick_release(release.as_deref(), channel.clone(), board.clone()).await?;
-            let listing = flasher_ops::extensions::list(&release.image.filename).await?;
-            if let Some(why) = &listing.store_problem {
-                eprintln!("Community extensions aren't listed: {why}");
-            }
-            let offers = &listing.offers;
+            let offers = flasher_ops::extensions::list(&release.image.filename).await?;
             match json {
-                true => print_json(&listing),
+                true => print_json(&offers),
                 false if offers.is_empty() => tell(format!(
                     "There are no extensions to put on a card with Aircast OS {} for this board",
                     release.version

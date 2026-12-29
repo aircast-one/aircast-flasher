@@ -1,14 +1,13 @@
-pub use flasher_core::extensions::REMOTE_ACCESS;
+pub use flasher_core::extensions::{ExtensionOffer, REMOTE_ACCESS};
 
 use flasher_core::aircastd::{channel, takes_extensions};
-use serde::Serialize;
 use std::collections::BTreeMap;
 
-use crate::releases::{architecture, ARM64};
+use crate::releases::architecture;
 use flasher_core::extensions::{
-    card_file, card_settings, community_package, fight_mode_needs_it, offers, CardFile, SetupValues,
+    card_file, card_settings, fight_mode_needs_it, offers, CardFile, SetupValues,
 };
-use flasher_core::{AircastdPackage, CardExtension, CardPackage, ExtensionOffer, ExtensionOutcome};
+use flasher_core::{AircastdPackage, CardExtension, CardPackage, ExtensionOutcome};
 
 pub type ExtensionSettings = BTreeMap<String, SetupValues>;
 
@@ -18,47 +17,19 @@ pub struct Picks {
     pub settings: ExtensionSettings,
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "camelCase")]
-pub struct Listing {
-    pub offers: Vec<ExtensionOffer>,
-    pub store_problem: Option<String>,
-}
-
-pub async fn list(image: &str) -> Result<Listing, String> {
+pub async fn list(image: &str) -> Result<Vec<ExtensionOffer>, String> {
     let Some(channel) = channel(image).filter(|_| takes_extensions(image)) else {
-        return Ok(Listing::default());
+        return Ok(Vec::new());
     };
-    let architecture = architecture(image);
-    let community = async {
-        match architecture {
-            ARM64 => crate::store::community().await,
-            _ => Ok(Vec::new()),
-        }
-    };
-    let (index, community) =
-        futures_util::future::join(crate::aircastd::index(channel, architecture), community).await;
-    Ok(listing(offers(&index?), community))
-}
-
-fn listing(
-    official: Option<Vec<ExtensionOffer>>,
-    community: Result<Vec<ExtensionOffer>, String>,
-) -> Listing {
-    let Some(official) = official else {
-        return Listing::default();
-    };
-    let store_problem = community.as_ref().err().cloned();
-    Listing {
-        offers: [official, community.unwrap_or_default()].concat(),
-        store_problem,
-    }
+    crate::aircastd::index(channel, architecture(image))
+        .await
+        .map(|index| offers(&index))
 }
 
 pub async fn offers_remote_access(image: &str) -> bool {
     list(image)
         .await
-        .is_ok_and(|all| all.offers.iter().any(|offer| offer.id == REMOTE_ACCESS))
+        .is_ok_and(|all| all.iter().any(|offer| offer.id == REMOTE_ACCESS))
 }
 
 pub async fn prepare(
@@ -73,10 +44,7 @@ pub async fn prepare(
     if ids.is_empty() && !remote_access && !fight_mode {
         return Ok(Vec::new());
     }
-    let (listed, store_problem) = match list(image).await {
-        Ok(all) => (Ok(all.offers), all.store_problem),
-        Err(why) => (Err(why), None),
-    };
+    let listed = list(image).await;
     let picks = with_remote_access(&listed, ids, remote_access || fight_mode);
     let none = SetupValues::new();
     let files = listed
@@ -92,7 +60,7 @@ pub async fn prepare(
         let offer = listed.as_ref().map_err(Clone::clone).and_then(|all| {
             all.iter()
                 .find(|offer| &offer.id == id)
-                .ok_or_else(|| unavailable(id, store_problem.as_deref()))
+                .ok_or_else(|| "it isn't available for this image".to_string())
         });
         let file = files.get(id).cloned().flatten();
         async move {
@@ -112,13 +80,6 @@ pub async fn prepare(
         Some(why) => Err(fight_mode_needs_it(why)),
         None => Ok(prepared),
     }
-}
-
-fn unavailable(id: &str, store_problem: Option<&str>) -> String {
-    store_problem
-        .filter(|_| community_package(id).is_some())
-        .unwrap_or("it isn't available for this image")
-        .to_string()
 }
 
 fn with_remote_access(
@@ -146,25 +107,6 @@ async fn download(
     settings: Option<CardFile>,
 ) -> Result<CardExtension, String> {
     let dir = crate::paths::cache_dir()?.join("extensions");
-    if let Some(sha256) = &offer.zip_sha256 {
-        let file = format!("{}.zip", offer.package);
-        let package = AircastdPackage {
-            version: offer.version.clone(),
-            filename: file.clone(),
-            sha256: sha256.clone(),
-        };
-        let url = crate::store::zip_url(&offer.id);
-        let path = crate::aircastd::fetch_from(&url, "zip", &dir, &offer.package, &package).await?;
-        return Ok(CardExtension {
-            name: offer.name.clone(),
-            packages: vec![CardPackage {
-                file,
-                sha256: sha256.clone(),
-                deb: path.to_string_lossy().into_owned(),
-            }],
-            settings,
-        });
-    }
     let packages = futures_util::future::try_join_all(offer.debs.iter().map(|deb| {
         let dir = &dir;
         async move {
@@ -200,8 +142,8 @@ mod tests {
             ids: vec!["@aircast/flightlog".to_string()],
             ..Picks::default()
         };
-        assert_eq!(list("v0.3.5").await, Ok(Listing::default()));
-        assert_eq!(list("v1.0.0").await, Ok(Listing::default()));
+        assert_eq!(list("v0.3.5").await, Ok(vec![]));
+        assert_eq!(list("v1.0.0").await, Ok(vec![]));
         assert_eq!(
             prepare("v1.0.0", &Picks::default(), true, true).await,
             Ok(vec![]),
@@ -238,32 +180,11 @@ mod tests {
             version: "1.0.0".into(),
             size: 1,
             needs_internet: false,
-            author: None,
+            author: String::new(),
             permissions: Vec::new(),
             setup: Vec::new(),
             debs: Vec::new(),
-            zip_sha256: None,
         }
-    }
-
-    #[test]
-    fn a_store_that_does_not_answer_leaves_aircasts_own_extensions() {
-        let ours = vec![offer("@aircast/flightlog")];
-        let theirs = vec![offer("@jane/rtk")];
-        assert_eq!(
-            listing(Some(ours.clone()), Ok(theirs.clone())).offers.len(),
-            2
-        );
-        assert_eq!(
-            listing(Some(ours.clone()), Err("down".into())),
-            Listing {
-                offers: ours,
-                store_problem: Some("down".into())
-            }
-        );
-        assert_eq!(listing(None, Ok(theirs)), Listing::default());
-        assert_eq!(unavailable("@jane/rtk", Some("down")), "down");
-        assert_ne!(unavailable("@aircast/flightlog", Some("down")), "down");
     }
 
     #[test]

@@ -138,7 +138,9 @@ pub async fn prepare_aircastd(image: String) -> AircastdOutcome {
 }
 
 #[tauri::command]
-pub async fn list_extensions(image: String) -> Result<flasher_ops::extensions::Listing, String> {
+pub async fn list_extensions(
+    image: String,
+) -> Result<Vec<flasher_ops::extensions::ExtensionOffer>, String> {
     flasher_ops::extensions::list(&image).await
 }
 

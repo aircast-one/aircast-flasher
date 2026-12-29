@@ -81,11 +81,11 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   an older image, or no room on the boot partition: the card keeps the image's
   aircastd and the summary and the CLI say so — the flash never fails over it.
 - **Extensions on the card** — 4G modem and Starlink are added by default until
-  someone removes them. The Extensions step lists the `aircast-*` packages
-  with an `Aircast-Manifest` in the same apt channel. Each pick is written to
-  `aircast-extensions/<package>.deb` on the boot partition, with the packages it
-  depends on that the channel also carries as `<package>_<dependency>.deb`, and a
-  `.sha256` next to every file. aircastd installs them on first boot without
+  someone removes them. The Extensions step lists what the Aircast store published to
+  the same apt channel, from every author: the packages marked `Aircast-Store: yes`.
+  Each pick is written to `aircast-extensions/<package>.deb` on the boot partition,
+  with everything it depends on that the channel also carries as
+  `<package>_<dependency>.deb`, and a `.sha256` next to every file. aircastd installs them on first boot without
   internet. Extensions start with Aircast OS v1.1.0: for an older image the step
   isn't shown, and the card gets the newest aircastd before 1.1.0. The list is also
   empty until the channel's aircastd carries `Provides: aircast-card-extensions`. A

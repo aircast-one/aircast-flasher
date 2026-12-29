@@ -21,6 +21,8 @@ const extension = (
     name: string;
     summary: string;
     icon?: string;
+    author?: string;
+    permissions?: string[];
     setup?: object[];
   },
 ) =>
@@ -29,7 +31,8 @@ const extension = (
     Version: "1.0.0",
     Size: size,
     Depends: depends,
-    "Aircast-Manifest": JSON.stringify(manifest),
+    "Aircast-Manifest": JSON.stringify({ author: "Aircast", ...manifest }),
+    "Aircast-Store": "yes",
   });
 
 const INDEX = [
@@ -77,6 +80,12 @@ const INDEX = [
   extension("aircast-tailscale", "3300000", "aircastd, tailscale", {
     name: "Tailscale",
     summary: "Open this drone from anywhere, over your own private network.",
+  }),
+  extension("ext-jane.thermal-view", "2100000", "aircastd", {
+    name: "Thermal view",
+    summary: "Shows a heat picture on a web page.",
+    author: "Jane Doe",
+    permissions: ["Use the cameras"],
   }),
   deb({ Package: "tailscale", Version: "1.106.6", Size: "37900000" }),
 ].join("\n\n");

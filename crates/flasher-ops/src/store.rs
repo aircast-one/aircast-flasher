@@ -1,20 +1,13 @@
 use std::time::Duration;
 
-use flasher_core::ExtensionOffer;
-
 const PATIENCE: Duration = Duration::from_secs(5);
-
-fn catalog() -> String {
-    format!("{}/v1/extensions/catalog", crate::cloud::api_base())
-}
-
-pub(crate) fn zip_url(id: &str) -> String {
-    format!("{}/{id}/zip", catalog())
-}
 
 async fn read(query: &str) -> Result<String, String> {
     let response = crate::http()
-        .get(catalog())
+        .get(format!(
+            "{}/v1/extensions/catalog",
+            crate::cloud::api_base()
+        ))
         .query(&[("q", query)])
         .timeout(PATIENCE)
         .send()
@@ -30,10 +23,6 @@ async fn read(query: &str) -> Result<String, String> {
         .text()
         .await
         .map_err(|_| "the extension store stopped answering".to_string())
-}
-
-pub(crate) async fn community() -> Result<Vec<ExtensionOffer>, String> {
-    flasher_core::store::community(&read("").await?)
 }
 
 pub async fn search(query: &str) -> Result<Vec<String>, String> {

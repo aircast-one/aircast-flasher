@@ -11,7 +11,7 @@ import { relaunch } from "@tauri-apps/plugin-process";
 import type {
   AccessConfig,
   AircastdOutcome,
-  ExtensionListing,
+  ExtensionOffer,
   ExtensionSettings,
   Written,
   Backup,
@@ -95,8 +95,8 @@ export function prepareAircastd(image: string): Promise<AircastdOutcome> {
   return invoke<AircastdOutcome>("prepare_aircastd", { image });
 }
 
-export function listExtensions(image: string): Promise<ExtensionListing> {
-  return invoke<ExtensionListing>("list_extensions", { image });
+export function listExtensions(image: string): Promise<ExtensionOffer[]> {
+  return invoke<ExtensionOffer[]>("list_extensions", { image });
 }
 
 export function searchExtensions(query: string): Promise<string[]> {

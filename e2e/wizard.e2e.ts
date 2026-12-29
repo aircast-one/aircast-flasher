@@ -1067,13 +1067,13 @@ describe("flasher wizard", () => {
     await waitForHeading("Storage");
   });
 
-  it("finds a community extension with the store's search and says what it may do", async () => {
+  it("finds an extension with the store's search and says who made it and what it may do", async () => {
     await backToStep("Extensions");
     await $('input[aria-label="Search extensions"]').setValue("thremal");
     await $('button[aria-label="Add Thermal view"]').click();
     expect(await offered()).toEqual(["Remove Thermal view"]);
     const page = $("body");
-    await expect(page).toHaveText(expect.stringContaining("Made by Jane Doe"));
+    await expect(page).toHaveText(expect.stringContaining("Made by Jane Doe (@jane)"));
     await expect(page).toHaveText(expect.stringContaining("Use the cameras"));
     await $("button=Next").click();
     await waitForHeading("Storage");

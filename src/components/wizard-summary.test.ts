@@ -66,7 +66,7 @@ test("names the extensions going on the card", () => {
       version: "1.0.1",
       size: 1,
       needsInternet: false,
-      author: null,
+      author: "Aircast",
       permissions: [],
       setup: [],
     },
