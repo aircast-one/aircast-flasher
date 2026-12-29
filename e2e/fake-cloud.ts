@@ -3,20 +3,7 @@ import http from "node:http";
 export const FAKE_CLOUD_PORT = 18431;
 export const FAKE_CLOUD_URL = `http://127.0.0.1:${FAKE_CLOUD_PORT}`;
 
-const THERMAL = {
-  id: "@jane/thermal-view",
-  package: "ext-jane.thermal-view",
-  version: "1.0.0",
-  name: "Thermal view",
-  author: "Jane Doe",
-  summary: "Shows a heat picture on a web page.",
-  category: "Cameras",
-  permissions: ["Use the cameras"],
-  packages: [],
-  official: false,
-  sha256: "b".repeat(64),
-  size: 2_100_000,
-};
+const THERMAL = { id: "@jane/thermal-view" };
 
 export const startFakeStore = (): Promise<http.Server> =>
   new Promise((resolve) => {

@@ -57,14 +57,9 @@ export interface ExtensionOffer {
   version: string;
   size: number;
   needsInternet: boolean;
-  author: string | null;
+  author: string;
   permissions: string[];
   setup: SetupField[];
-}
-
-export interface ExtensionListing {
-  offers: ExtensionOffer[];
-  storeProblem: string | null;
 }
 
 export interface SetupField {

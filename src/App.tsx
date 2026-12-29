@@ -106,7 +106,6 @@ import type { RemoteAccessProps } from "@/components/remote-access-section";
 import { StepExtensions } from "@/components/step-extensions";
 import {
   missingSettings,
-  isCommunity,
   REMOTE_ACCESS,
   ADDED_BY_DEFAULT,
   pickedExtensions,
@@ -669,7 +668,7 @@ function App() {
     selectedDevice !== undefined &&
     selectedDevice.size > 0 &&
     selectedDevice.size < requiredCardBytes;
-  const offers = withExtensions ? extensionsQuery.data?.offers : [];
+  const offers = withExtensions ? extensionsQuery.data : [];
   const savedPicks = settings.extensions ?? ADDED_BY_DEFAULT;
   const extensions = pickedExtensions(offers, savedPicks, rejoins);
   const extensionSettings = withPasswords(
@@ -1178,12 +1177,6 @@ function App() {
           ) : step === STEP.extensions ? (
             <StepExtensions
               offers={offers ?? []}
-              storeProblem={extensionsQuery.data?.storeProblem ?? null}
-              leftOut={
-                savedPicks.filter(
-                  (id) => isCommunity(id) && !extensions.includes(id),
-                ).length
-              }
               loading={extensionsQuery.isLoading}
               error={
                 extensionsQuery.isError

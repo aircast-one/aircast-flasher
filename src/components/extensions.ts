@@ -51,9 +51,6 @@ export function foundOffers(
   return [...new Set([...best, ...searchOffers(offers, query)])];
 }
 
-export const isCommunity = (id: string): boolean =>
-  id.startsWith("@") && !id.startsWith("@aircast/");
-
 export function pickedExtensions(
   offers: ExtensionOffer[] | undefined,
   saved: string[],

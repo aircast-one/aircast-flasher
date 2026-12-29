@@ -162,7 +162,7 @@ impl Flasher {
     }
 
     #[tool(
-        description = "List the extensions a card can carry for an Aircast OS version: the id to pass in flash_card's extensions, name, summary, size in bytes, whether the drone needs internet to finish installing it, the author and permissions of a community extension, and under setup the settings that extension_settings can give it."
+        description = "List the extensions a card can carry for an Aircast OS version: the id to pass in flash_card's extensions, name, summary, size in bytes, whether the drone needs internet to finish installing it, its author and what it may do on the drone, and under setup the settings that extension_settings can give it."
     )]
     async fn list_extensions(
         &self,

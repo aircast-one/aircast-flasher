@@ -54,21 +54,10 @@ const LONGEST_QUERY = 200;
 const pause = () =>
   new Promise((resolve) => setTimeout(resolve, TYPING_PAUSE_MS));
 
-function Community() {
-  return (
-    <span className="shrink-0 rounded-full border border-border px-1.5 py-0.5 text-xs font-medium">
-      Community
-    </span>
-  );
-}
-
 function Permissions({ offer }: { offer: ExtensionOffer }) {
-  return (
+  return offer.permissions.length === 0 ? null : (
     <div className="text-sm">
-      <p>
-        Aircast reviewed this version.
-        {offer.permissions.length > 0 ? " It can:" : null}
-      </p>
+      <p>On the drone it can:</p>
       <ul className="list-disc pl-5">
         {offer.permissions.map((text) => (
           <li key={text}>{text}</li>
@@ -164,11 +153,6 @@ const addButtonId = (extension: string) => `add-${extension}`;
 const keepFocus = (id: string) =>
   setTimeout(() => document.getElementById(id)?.focus({ preventScroll: true }));
 
-const opensUp = (offer: ExtensionOffer) =>
-  offer.id === REMOTE_ACCESS ||
-  offer.author !== null ||
-  offer.setup.length > 0;
-
 function OfferCard({
   offer,
   picked,
@@ -205,10 +189,7 @@ function OfferCard({
       title={offer.name}
       fromBackup={fromBackup}
       help={
-        <>
-          {offer.author === null ? null : <Community />}
-          {picked ? <Added /> : isRecommended(offer) ? <Recommended /> : null}
-        </>
+        picked ? <Added /> : isRecommended(offer) ? <Recommended /> : null
       }
       description={
         <>
@@ -217,7 +198,7 @@ function OfferCard({
           {offer.needsInternet
             ? ", and the drone needs internet to finish installing it."
             : "."}
-          {offer.author === null ? null : ` Made by ${offer.author}.`}
+          {` Made by ${offer.author} (${offer.id.split("/")[0]}).`}
           {required ? " The restored drone needs it." : null}
         </>
       }
@@ -236,9 +217,9 @@ function OfferCard({
         )
       }
     >
-      {picked && (children || offer.author !== null || offer.setup.length > 0) ? (
+      {picked ? (
         <>
-          {offer.author === null ? null : <Permissions offer={offer} />}
+          <Permissions offer={offer} />
           {mustFill.map(setupInput)}
           {children}
           {optional.length === 0 ? null : (
@@ -262,8 +243,6 @@ function OfferCard({
 
 export function StepExtensions({
   offers,
-  storeProblem,
-  leftOut,
   loading,
   error,
   onRetry,
@@ -279,8 +258,6 @@ export function StepExtensions({
   onNext,
 }: {
   offers: ExtensionOffer[];
-  storeProblem: string | null;
-  leftOut: number;
   loading: boolean;
   error: string | null;
   onRetry: () => void;
@@ -327,7 +304,7 @@ export function StepExtensions({
     queryKey: ["extension-search", words],
     queryFn: ({ signal }) =>
       pause().then(() => (signal.aborted ? [] : searchExtensions(words))),
-    enabled: words !== "" && storeProblem === null,
+    enabled: words !== "",
     retry: false,
   });
   const found = foundOffers(
@@ -380,19 +357,6 @@ export function StepExtensions({
                 spellCheck={false}
               />
             </InputGroup>
-            {storeProblem === null ? null : (
-              <div className="flex flex-col items-start gap-3 rounded-xl border border-border p-4">
-                <p className="text-sm">
-                  Community extensions aren&apos;t listed: {storeProblem}.
-                  {leftOut > 0
-                    ? ` ${leftOut} you added before won't go on this card.`
-                    : null}
-                </p>
-                <Button variant="outline" size="sm" onClick={onRetry}>
-                  Try again
-                </Button>
-              </div>
-            )}
             {found.length === 0 && search.isFetching ? (
               <p className="flex items-center gap-2 text-sm">
                 <LoaderCircle className="size-4 animate-spin" />
@@ -426,7 +390,7 @@ export function StepExtensions({
                   saved={settings[offer.id]}
                   onPick={(on) => {
                     onPick(offer.id, on);
-                    if (on && opensUp(offer)) focusField(addButtonId(offer.id))();
+                    if (on) focusField(addButtonId(offer.id))();
                     else keepFocus(addButtonId(offer.id));
                   }}
                   onSetting={(field, value) =>
