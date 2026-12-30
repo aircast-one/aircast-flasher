@@ -202,14 +202,17 @@ fn add_packages(
     let extensions = provision
         .extensions
         .iter()
-        .map(|extension| {
-            let outcome = crate::extensions::add_to_card(device, first_block, extension)?;
-            match crate::extensions::unreachable_without(extension, &outcome) {
-                Some(why) if provision.fight_mode => Err(why),
-                _ => Ok(outcome),
-            }
-        })
-        .collect::<Result<_, _>>()?;
+        .map(|extension| crate::extensions::add_to_card(device, first_block, extension))
+        .collect::<Result<Vec<_>, _>>()?;
+    let ways_in = provision
+        .extensions
+        .iter()
+        .zip(&extensions)
+        .filter(|(extension, _)| extension.way_in)
+        .map(|(_, outcome)| outcome.skipped.as_deref());
+    if let Some(why) = crate::extensions::unreachable(ways_in).filter(|_| provision.fight_mode) {
+        return Err(why);
+    }
     Ok(CardOutcome {
         aircastd,
         extensions,
@@ -601,7 +604,6 @@ mod tests {
                 password: "password".into(),
                 country: "US".into(),
             }),
-            tailscale: None,
             access: None,
             encryption: None,
             fight_mode: false,
@@ -708,6 +710,7 @@ mod tests {
                 file: "aircast-flightlog.json".into(),
                 contents: r#"{"keep":"30"}"#.into(),
             }),
+            way_in: false,
         };
         let (card, outcome) = flash_with(
             Some(aircastd_update("with-extensions", b"aircastd")),
@@ -780,26 +783,32 @@ mod tests {
     }
 
     #[test]
-    fn fight_mode_fails_the_write_when_tailscale_did_not_get_on_the_card() {
-        let write = |fight_mode| {
+    fn fight_mode_fails_the_write_when_no_vpn_got_on_the_card() {
+        let write = |fight_mode, second_works: bool| {
             let image = build_image();
             let mut device = MemDevice::zeroed(image.len());
             let params = FlashParams {
                 image_len: image.len() as u64,
                 verify: true,
             };
-            let broken = crate::CardPackage {
-                file: "aircast-tailscale.deb".into(),
-                sha256: "0".repeat(64),
-                ..card_package("fight-mode-tailscale", b"tailscale")
+            let vpn = |name: &str, works: bool| {
+                let package = card_package(&format!("fight-{name}-{fight_mode}-{works}"), b"vpn");
+                crate::CardExtension {
+                    name: name.into(),
+                    packages: vec![crate::CardPackage {
+                        sha256: match works {
+                            true => package.sha256.clone(),
+                            false => "0".repeat(64),
+                        },
+                        ..package
+                    }],
+                    settings: None,
+                    way_in: true,
+                }
             };
             let cfg = ProvisionConfig {
                 fight_mode,
-                extensions: vec![crate::CardExtension {
-                    name: "Tailscale".into(),
-                    packages: vec![broken],
-                    settings: None,
-                }],
+                extensions: vec![vpn("one", false), vpn("two", second_works)],
                 ..cloud_init_config()
             };
             flash(
@@ -810,8 +819,9 @@ mod tests {
                 &mut |_, _, _| {},
             )
         };
-        assert!(write(false).is_ok_and(|outcome| outcome.extensions[0].skipped.is_some()));
-        assert!(write(true).is_err_and(|why| why.contains("No-trace mode needs Tailscale")));
+        assert!(write(false, false).is_ok_and(|outcome| outcome.extensions[0].skipped.is_some()));
+        assert!(write(true, true).is_ok(), "one VPN is enough to get in");
+        assert!(write(true, false).is_err_and(|why| why.contains("No-trace mode needs a VPN")));
     }
 
     #[test]
@@ -980,7 +990,6 @@ mod tests {
                 password: "password".into(),
                 country: "US".into(),
             }),
-            tailscale: None,
             access: None,
             encryption: None,
             fight_mode: false,
@@ -1014,7 +1023,7 @@ mod tests {
     }
 
     #[test]
-    fn fight_mode_alone_lands_its_flag_on_the_card() {
+    fn fight_mode_with_a_vpn_lands_its_flag_on_the_card() {
         let image = build_image();
         let image_len = image.len() as u64;
         let mut device = MemDevice::zeroed(image.len());
@@ -1022,14 +1031,18 @@ mod tests {
         let cfg = ProvisionConfig {
             hostname: None,
             wifi: None,
-            tailscale: None,
             access: None,
             encryption: None,
             fight_mode: true,
             restore: None,
             cloud_enroll: None,
             aircastd: None,
-            extensions: Vec::new(),
+            extensions: vec![crate::CardExtension {
+                name: "VPN".into(),
+                packages: vec![card_package("fight-alone.deb", b"vpn")],
+                settings: None,
+                way_in: true,
+            }],
             init_format: InitFormat::CloudInit,
         };
         let params = FlashParams {
@@ -1057,7 +1070,6 @@ mod tests {
         let cfg = ProvisionConfig {
             hostname: None,
             wifi: None,
-            tailscale: None,
             access: None,
             encryption: None,
             fight_mode: false,

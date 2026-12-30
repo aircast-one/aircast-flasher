@@ -13,7 +13,7 @@ export function troubleshootingTips(p: {
       ? [
           p.restore?.rejoins
             ? `Check it has power and is in range of its WiFi — it rejoins as ${p.restore.host} with the identity from the backup.`
-            : "The pre-auth key was probably expired or already used on another card. Make a fresh key and write the card again.",
+            : "The VPN key was probably expired or already used on another card. Make a fresh key and write the card again.",
         ]
       : []),
     ...(p.board !== null && !p.board.builtinWifi && !p.noWifi

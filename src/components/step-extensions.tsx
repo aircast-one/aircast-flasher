@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Check, LoaderCircle, Puzzle, Search } from "lucide-react";
 
@@ -21,21 +21,19 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  REMOTE_ACCESS,
+  NO_WAY_IN,
+  addButtonId,
   foundOffers,
+  isMain,
   isRecommended,
   missingSettings,
   optionalSummary,
   setupFieldId,
   setupValue,
   sortOffers,
+  vpns,
+  wayInField,
 } from "@/components/extensions";
-import {
-  RemoteAccessSection,
-  type RemoteAccessProps,
-} from "@/components/remote-access-section";
-import { remoteAccessProblems } from "@/components/step-network.validation";
-import { TailnetName, type TailnetNameProps } from "@/components/tailnet-name";
 import { searchExtensions } from "@/api";
 import { formatBytes } from "@/lib/format";
 import type { ExtensionOffer, ExtensionSettings, SetupField } from "@/types";
@@ -148,32 +146,29 @@ function SetupInput({
   );
 }
 
-const addButtonId = (extension: string) => `add-${extension}`;
-
 const keepFocus = (id: string) =>
   setTimeout(() => document.getElementById(id)?.focus({ preventScroll: true }));
 
 function OfferCard({
   offer,
   picked,
-  required,
-  fromBackup,
+  needed,
+  rejoins,
   saved,
   onPick,
   onSetting,
-  children,
 }: {
   offer: ExtensionOffer;
   picked: boolean;
-  required: boolean;
-  fromBackup: boolean;
+  needed: string | null;
+  rejoins: boolean;
   saved: Record<string, string> | undefined;
   onPick: (on: boolean) => void;
   onSetting: (field: string, value: string) => void;
-  children: ReactNode;
 }) {
-  const mustFill = offer.setup.filter((field) => field.required);
-  const optional = offer.setup.filter((field) => !field.required);
+  const setup = rejoins ? [] : offer.setup;
+  const main = setup.filter((field) => isMain(offer, field));
+  const optional = setup.filter((field) => !isMain(offer, field));
   const setupInput = (field: SetupField) => (
     <SetupInput
       key={field.name}
@@ -187,7 +182,7 @@ function OfferCard({
     <SettingCard
       icon={<OfferIcon svg={offer.icon} />}
       title={offer.name}
-      fromBackup={fromBackup}
+      fromBackup={rejoins}
       help={
         picked ? <Added /> : isRecommended(offer) ? <Recommended /> : null
       }
@@ -199,11 +194,11 @@ function OfferCard({
             ? ", and the drone needs internet to finish installing it."
             : "."}
           {` Made by ${offer.author} (${offer.id.split("/")[0]}).`}
-          {required ? " The restored drone needs it." : null}
+          {needed === null ? null : ` ${needed}`}
         </>
       }
       action={
-        required ? null : (
+        needed !== null ? null : (
           <Button
             id={addButtonId(offer.id)}
             type="button"
@@ -220,8 +215,7 @@ function OfferCard({
       {picked ? (
         <>
           <Permissions offer={offer} />
-          {mustFill.map(setupInput)}
-          {children}
+          {main.map(setupInput)}
           {optional.length === 0 ? null : (
             <AdvancedSection
               id={`${offer.id}-advanced`}
@@ -248,10 +242,9 @@ export function StepExtensions({
   onRetry,
   picked,
   settings,
-  remote,
-  name,
+  needed,
+  rejoining,
   fighting,
-  remoteFromBackup,
   onPick,
   onSetting,
   onBack,
@@ -263,35 +256,24 @@ export function StepExtensions({
   onRetry: () => void;
   picked: string[];
   settings: ExtensionSettings;
-  remote: RemoteAccessProps;
-  name: TailnetNameProps;
+  needed: Record<string, string>;
+  rejoining: string[];
   fighting: boolean;
-  remoteFromBackup: boolean;
   onPick: (id: string, on: boolean) => void;
   onSetting: (id: string, field: string, value: string) => void;
   onBack: () => void;
   onNext: () => void;
 }) {
   const [query, setQuery] = useState("");
-  const remoteOn = picked.includes(REMOTE_ACCESS);
-  const nameOnly = name.restore?.nameOnly === true;
-  const remoteProblems =
-    remote.rejoins !== null
-      ? []
-      : remoteOn
-        ? remoteAccessProblems({ ...remote, fighting })
-        : fighting
-          ? [
-              {
-                message:
-                  "Add Tailscale — in no-trace mode the tailnet is the only way in",
-                field: addButtonId(REMOTE_ACCESS),
-              },
-            ]
-          : [];
   const problems = [
-    ...remoteProblems,
-    ...missingSettings(offers, picked, settings),
+    ...(fighting && vpns(offers, picked, settings, rejoining).length === 0
+      ? [{ message: NO_WAY_IN, field: wayInField(offers, picked, settings) }]
+      : []),
+    ...missingSettings(
+      offers,
+      picked.filter((id) => !rejoining.includes(id)),
+      settings,
+    ),
   ].map(({ message, field }) => ({
     message,
     fix: () => {
@@ -381,12 +363,8 @@ export function StepExtensions({
                   key={offer.id}
                   offer={offer}
                   picked={picked.includes(offer.id)}
-                  required={
-                    offer.id === REMOTE_ACCESS &&
-                    remote.rejoins !== null &&
-                    !nameOnly
-                  }
-                  fromBackup={offer.id === REMOTE_ACCESS && remoteFromBackup}
+                  needed={needed[offer.id] ?? null}
+                  rejoins={rejoining.includes(offer.id)}
                   saved={settings[offer.id]}
                   onPick={(on) => {
                     onPick(offer.id, on);
@@ -396,14 +374,7 @@ export function StepExtensions({
                   onSetting={(field, value) =>
                     onSetting(offer.id, field, value)
                   }
-                >
-                  {offer.id === REMOTE_ACCESS ? (
-                    <>
-                      <TailnetName id="tailnet-name" {...name} />
-                      {nameOnly ? null : <RemoteAccessSection {...remote} />}
-                    </>
-                  ) : null}
-                </OfferCard>
+                />
               ))
             )}
           </>

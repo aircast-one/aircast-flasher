@@ -10,8 +10,11 @@ import {
   pickedSettings,
   searchOffers,
   sortOffers,
+  isMain,
   takesExtensions,
   togglePick,
+  vpns,
+  wayInField,
   withPasswords,
   withSetting,
 } from "./extensions.ts";
@@ -38,6 +41,7 @@ const offer = (id: string, name: string) => ({
   author: "Aircast",
   permissions: [],
   setup: [],
+  tunnel: false,
 });
 
 const offers = [
@@ -95,12 +99,12 @@ test("the store's best matches come first, then what matches here", () => {
 
 test("a saved pick this image does not offer is not written", () => {
   const saved = ["@aircast/modem", "@aircast/gone"];
-  assert.deepEqual(pickedExtensions(offers, saved, false), ["@aircast/modem"]);
-  assert.deepEqual(pickedExtensions([], saved, true), []);
+  assert.deepEqual(pickedExtensions(offers, saved, []), ["@aircast/modem"]);
+  assert.deepEqual(pickedExtensions([], saved, ["@aircast/netbird"]), []);
 });
 
 test("picks survive a store that did not answer, so the write can say so", () => {
-  assert.deepEqual(pickedExtensions(undefined, ["@aircast/modem"], true), [
+  assert.deepEqual(pickedExtensions(undefined, ["@aircast/modem"], []), [
     "@aircast/modem",
   ]);
 });
@@ -110,15 +114,20 @@ test("picking twice keeps one, unpicking removes it", () => {
   assert.deepEqual(togglePick(["a", "b"], "a", false), ["b"]);
 });
 
-test("a drone rejoining its tailnet brings Tailscale along without saving it as a pick", () => {
-  const store = [...offers, offer("@aircast/tailscale", "Tailscale")];
+test("a drone rejoining its VPNs brings them along without saving them as picks", () => {
+  const store = [
+    ...offers,
+    offer("@aircast/tailscale", "Tailscale"),
+    offer("@aircast/netbird", "NetBird"),
+  ];
   const saved = ["@aircast/modem"];
-  assert.deepEqual(pickedExtensions(store, saved, true), [
+  const networks = ["@aircast/tailscale", "@aircast/netbird"];
+  assert.deepEqual(pickedExtensions(store, saved, networks), [
     "@aircast/modem",
-    "@aircast/tailscale",
+    ...networks,
   ]);
-  assert.deepEqual(pickedExtensions(store, saved, false), ["@aircast/modem"]);
-  assert.deepEqual(pickedExtensions(offers, saved, true), ["@aircast/modem"]);
+  assert.deepEqual(pickedExtensions(store, saved, []), saved);
+  assert.deepEqual(pickedExtensions(offers, saved, networks), saved);
 });
 
 const field = (name: string, more = {}) => ({
@@ -204,4 +213,27 @@ test("a password goes on the card without joining the remembered settings", () =
     "@aircast/modem": { apn: "x" },
   });
   assert.deepEqual(saved["@aircast/wfb"], { apn: "web" });
+});
+
+test("any VPN with its key lets you in, whoever made it", () => {
+  const vpn = (id: string) => ({
+    ...offer(id, id),
+    tunnel: true,
+    setup: [field("key", { type: "password" }), field("server")],
+  });
+  const store = [modem, vpn("@aircast/netbird"), vpn("@acme/vpn")];
+  const keyed = withSetting({}, "@acme/vpn", "key", "abc");
+  const both = ["@aircast/netbird", "@acme/vpn"];
+  assert.deepEqual(vpns(store, both, keyed, []), ["@acme/vpn"]);
+  assert.deepEqual(vpns(store, ["@aircast/modem"], keyed, []), []);
+  assert.deepEqual(
+    vpns(store, both, {}, ["@aircast/netbird"]),
+    ["@aircast/netbird"],
+    "a restored identity needs no key",
+  );
+  assert.deepEqual(vpns(undefined, both, keyed, []), []);
+  assert.equal(wayInField(store, [], {}), "add-@aircast/netbird");
+  assert.equal(wayInField(store, ["@acme/vpn"], {}), "@acme/vpn-key");
+  assert.equal(isMain(store[2], store[2].setup[0]), true);
+  assert.equal(isMain(store[2], store[2].setup[1]), false);
 });

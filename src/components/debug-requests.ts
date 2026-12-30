@@ -7,8 +7,8 @@ export type DebugReply = Readonly<Record<string, unknown>>;
 export const DEBUG_PAGES = ["os", "network", "access", "extensions", "storage", "devices", "cloud"] as const;
 export type DebugPage = (typeof DEBUG_PAGES)[number];
 
-const TEXT_FIELDS = ["hostname", "ssid", "wifiPassword", "authKey", "devicePassword"] as const;
-const TOGGLE_FIELDS = ["noWifi", "remoteAccess", "encryption", "fightMode"] as const;
+const TEXT_FIELDS = ["hostname", "ssid", "wifiPassword", "devicePassword"] as const;
+const TOGGLE_FIELDS = ["noWifi", "encryption", "fightMode"] as const;
 const SSH_MODES: readonly SshMode[] = ["key-only", "password", "disabled"];
 const ACTIONS = ["state", "consent", "goto", "set", "flash", "cancel"] as const;
 
@@ -32,8 +32,6 @@ export interface DebugView {
   readonly ssid: string;
   readonly noWifi: boolean;
   readonly wifiPasswordSet: boolean;
-  readonly remoteAccess: boolean;
-  readonly authKeySet: boolean;
   readonly sshMode: SshMode | null;
   readonly devicePasswordSet: boolean;
   readonly encryption: boolean;

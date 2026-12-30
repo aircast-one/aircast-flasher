@@ -1,9 +1,9 @@
 import { gte } from "semver";
 import type { ExtensionOffer, ExtensionSettings, SetupField } from "@/types";
 
-export const REMOTE_ACCESS = "@aircast/tailscale";
+export const CLOUD = "@aircast/cloud";
 
-const FIRST_WITH_EXTENSIONS = "1.1.0";
+export const FIRST_WITH_EXTENSIONS = "1.1.0";
 
 export function takesExtensions(image: string | null): boolean {
   const version = image?.match(/(?:^|-)v(\d+\.\d+\.\d+)/)?.[1];
@@ -54,9 +54,9 @@ export function foundOffers(
 export function pickedExtensions(
   offers: ExtensionOffer[] | undefined,
   saved: string[],
-  rejoins: boolean,
+  needed: string[],
 ): string[] {
-  const wanted = rejoins ? togglePick(saved, REMOTE_ACCESS, true) : saved;
+  const wanted = [...new Set([...saved, ...needed])];
   return offers === undefined
     ? saved
     : wanted.filter((id) => offers.some((offer) => offer.id === id));
@@ -116,6 +116,53 @@ export function pickedSettings(
     ]),
   );
 }
+
+const isKey = (field: SetupField): boolean => field.type === "password";
+
+export const isMain = (offer: ExtensionOffer, field: SetupField): boolean =>
+  field.required || (offer.tunnel && isKey(field));
+
+export const NO_WAY_IN =
+  "Add a VPN with its key — in no-trace mode a VPN is the only way in";
+
+const emptyKeys = (
+  offer: ExtensionOffer,
+  saved: Record<string, string> | undefined,
+): SetupField[] =>
+  offer.setup.filter(
+    (field) => isKey(field) && setupValue(field, saved).trim() === "",
+  );
+
+export function vpns(
+  offers: ExtensionOffer[] | undefined,
+  picked: string[],
+  saved: ExtensionSettings,
+  rejoining: string[],
+): string[] {
+  return (offers ?? [])
+    .filter(
+      (offer) =>
+        offer.tunnel &&
+        picked.includes(offer.id) &&
+        (rejoining.includes(offer.id) ||
+          emptyKeys(offer, saved[offer.id]).length === 0),
+    )
+    .map((offer) => offer.id);
+}
+
+export function wayInField(
+  offers: ExtensionOffer[],
+  picked: string[],
+  saved: ExtensionSettings,
+): string {
+  const tunnels = offers.filter((offer) => offer.tunnel);
+  const added = tunnels.find((offer) => picked.includes(offer.id));
+  return added === undefined
+    ? addButtonId(tunnels[0]?.id ?? "")
+    : setupFieldId(added.id, emptyKeys(added, saved[added.id])[0]?.name ?? "");
+}
+
+export const addButtonId = (extension: string): string => `add-${extension}`;
 
 export const setupFieldId = (extension: string, field: string): string =>
   `${extension}-${field}`;

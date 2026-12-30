@@ -22,6 +22,6 @@ pub use extensions::{CardExtension, CardFile, CardPackage, ExtensionOffer, Exten
 
 pub use model::{
     AccessConfig, CloudEnrollment, EncryptionConfig, InitFormat, ProvisionConfig, SshMode,
-    TailscaleConfig, TangServer, WifiConfig, MIN_FIGHT_PASSWORD,
+    TangServer, WifiConfig, MIN_FIGHT_PASSWORD,
 };
 pub use provision::{encryption_files, plan, ProvisionFile, ProvisionPlan};

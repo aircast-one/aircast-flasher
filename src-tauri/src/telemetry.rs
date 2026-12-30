@@ -171,7 +171,6 @@ fn append_line(path: &std::path::Path, line: &str) {
 pub struct ConfigFacts {
     pub wifi: bool,
     pub hostname: bool,
-    pub remote: &'static str,
     pub ssh: &'static str,
     pub encryption: bool,
     pub init_format: &'static str,
@@ -184,11 +183,6 @@ pub fn describe_config(cfg: &ProvisionConfig) -> ConfigFacts {
             .hostname
             .as_deref()
             .is_some_and(|h| !h.trim().is_empty()),
-        remote: match cfg.tailscale.as_ref() {
-            None => "off",
-            Some(ts) if ts.control_server.trim().is_empty() => "tailscale",
-            Some(_) => "headscale",
-        },
         ssh: match cfg.access.as_ref().map(|a| a.ssh) {
             None => "image-default",
             Some(SshMode::KeyOnly) => "key",
@@ -323,7 +317,7 @@ pub fn mbps(bytes: u64, ms: u64) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flasher_ops::{AccessConfig, TailscaleConfig, WifiConfig};
+    use flasher_ops::{AccessConfig, WifiConfig};
 
     fn config_with_secrets() -> ProvisionConfig {
         ProvisionConfig {
@@ -332,10 +326,6 @@ mod tests {
                 ssid: "secret-field-net".into(),
                 password: "wifi-passphrase".into(),
                 country: "UA".into(),
-            }),
-            tailscale: Some(TailscaleConfig {
-                control_server: "https://hs.example.com".into(),
-                auth_key: "tskey-auth-supersecret".into(),
             }),
             access: Some(AccessConfig {
                 ssh: SshMode::Password,
@@ -360,17 +350,14 @@ mod tests {
         for secret in [
             "secret-field-net",
             "wifi-passphrase",
-            "tskey-auth-supersecret",
             "device-password",
             "falcon-01",
-            "hs.example.com",
         ] {
             assert!(!json.contains(secret), "event leaked {secret}: {json}");
         }
 
         assert!(json.contains("\"wifi\":true"));
         assert!(json.contains("\"hostname\":true"));
-        assert!(json.contains("\"remote\":\"headscale\""));
         assert!(json.contains("\"ssh\":\"password\""));
     }
 
@@ -379,7 +366,6 @@ mod tests {
         let facts = describe_config(&ProvisionConfig {
             hostname: None,
             wifi: None,
-            tailscale: None,
             access: None,
             encryption: None,
             fight_mode: false,
@@ -391,7 +377,6 @@ mod tests {
         });
         let json = serde_json::to_string(&facts).expect("serialize");
         assert!(json.contains("\"wifi\":false"));
-        assert!(json.contains("\"remote\":\"off\""));
         assert!(json.contains("\"ssh\":\"image-default\""));
         assert!(json.contains("\"init_format\":\"first-run\""));
     }
@@ -401,7 +386,6 @@ mod tests {
         let facts = describe_config(&ProvisionConfig {
             hostname: Some("   ".into()),
             wifi: None,
-            tailscale: None,
             access: None,
             encryption: None,
             fight_mode: false,
@@ -412,27 +396,6 @@ mod tests {
             init_format: InitFormat::CloudInit,
         });
         assert!(!facts.hostname);
-    }
-
-    #[test]
-    fn tailscale_without_a_control_server_is_the_hosted_service() {
-        let facts = describe_config(&ProvisionConfig {
-            hostname: None,
-            wifi: None,
-            tailscale: Some(TailscaleConfig {
-                control_server: "  ".into(),
-                auth_key: "tskey-auth-x".into(),
-            }),
-            access: None,
-            encryption: None,
-            fight_mode: false,
-            restore: None,
-            cloud_enroll: None,
-            aircastd: None,
-            extensions: Vec::new(),
-            init_format: InitFormat::CloudInit,
-        });
-        assert_eq!(facts.remote, "tailscale");
     }
 
     #[test]

@@ -31,7 +31,7 @@ test("one list holds every reason a drone may not show up", () => {
     board: { ...pi, name: "Orange Pi 5", builtinWifi: false },
   });
   assert.equal(fight.length, 3);
-  assert.match(fight[0], /pre-auth key was probably expired/);
+  assert.match(fight[0], /VPN key was probably expired/);
   assert.match(fight[1], /Orange Pi 5 has no built-in WiFi/);
 });
 
@@ -42,7 +42,7 @@ test("a restored node gets the rejoin advice, not the key advice", () => {
     restore: { host: "falcon", rejoins: true },
   });
   assert.match(tips[0], /rejoins as falcon with the identity from the backup/);
-  assert.equal(tips.some((tip) => tip.includes("pre-auth key")), false);
+  assert.equal(tips.some((tip) => tip.includes("VPN key")), false);
 });
 
 test("a USB write or a local image drops the board tips", () => {

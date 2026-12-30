@@ -14,9 +14,6 @@ const base: SummaryInput = {
   ssid: "field-net",
   noWifi: false,
   wifilessBoard: null,
-  authKey: "",
-  keyWrittenTo: null,
-  controlServer: "",
   sshMode: "key-only",
   sshKey: "",
   detectedKeys: [],
@@ -24,7 +21,7 @@ const base: SummaryInput = {
   encryption: null,
   fightMode: false,
   restore: null,
-  rejoins: null,
+  vpn: false,
   marks: NO_MARKS,
 };
 
@@ -69,6 +66,7 @@ test("names the extensions going on the card", () => {
       author: "Aircast",
       permissions: [],
       setup: [],
+      tunnel: false,
     },
   ];
   const value = (extensions: SummaryInput["extensions"]) =>
@@ -130,77 +128,6 @@ test("the surviving image default login is flagged", () => {
     rowOf({ ...base, sshKey: "ssh-rsa AAAAB3Nz" }, "Device access")?.warn,
     false,
   );
-});
-
-test("remote access is off without a key, whatever the control server says", () => {
-  assert.equal(valueOf(base, "Remote access"), "Off");
-  assert.equal(
-    valueOf(
-      { ...base, controlServer: "https://hs.example.com" },
-      "Remote access",
-    ),
-    "Off",
-  );
-});
-
-test("distinguishes Tailscale from a self-hosted control server", () => {
-  const withKey = { ...base, authKey: "tskey-auth-abc" };
-  assert.equal(valueOf(withKey, "Remote access"), "Tailscale");
-  assert.equal(
-    valueOf(
-      { ...withKey, controlServer: "https://hs.example.com" },
-      "Remote access",
-    ),
-    "Headscale · hs.example.com",
-  );
-  assert.equal(
-    valueOf(
-      {
-        ...withKey,
-        authKey: "hskey-api-abc-def",
-        controlServer: "https://hs.example.com",
-      },
-      "Remote access",
-    ),
-    "Headscale · hs.example.com · new key per card",
-  );
-  assert.equal(
-    valueOf({ ...base, authKey: "tskey-api-abc-def" }, "Remote access"),
-    "Tailscale · new key per card",
-  );
-});
-
-test("a control server that isn't a URL means remote access is skipped", () => {
-  const bad = {
-    ...base,
-    authKey: "tskey-auth-abc",
-    controlServer: "headscale",
-  };
-  assert.equal(
-    valueOf(bad, "Remote access"),
-    "Off — control server isn't a URL",
-  );
-  assert.equal(rowOf(bad, "Remote access")?.warn, true);
-});
-
-test("flags a key that already went onto another card", () => {
-  const reused = {
-    ...base,
-    authKey: "hskey-auth-abc",
-    controlServer: "https://hs.example.com",
-    keyWrittenTo: { hostname: "pizero2", at: "2026-11-01T00:24:00.000Z" },
-  };
-  assert.equal(
-    valueOf(reused, "Remote access"),
-    "Headscale · hs.example.com · key already used on pizero2",
-  );
-  assert.equal(rowOf(reused, "Remote access")?.warn, true);
-  const unnamed = { ...reused.keyWrittenTo, hostname: "" };
-  assert.equal(
-    valueOf({ ...reused, keyWrittenTo: unnamed }, "Remote access"),
-    "Headscale · hs.example.com · key already used on a card",
-  );
-  assert.equal(valueOf({ ...reused, authKey: "" }, "Remote access"), "Off");
 });
 
 test("an empty key or password means the image default login survives", () => {
@@ -287,21 +214,15 @@ test("encryption with no usable key server is flagged", () => {
 test("no-trace mode is stated either way", () => {
   assert.equal(valueOf(base, "No-trace mode"), "Off");
   assert.equal(
-    valueOf({ ...base, fightMode: true, authKey: "tskey-auth-abc" }, "No-trace mode"),
-    "On · no logs, tailnet only",
+    valueOf({ ...base, fightMode: true, vpn: true }, "No-trace mode"),
+    "On · no logs, VPN only",
   );
 });
 
-test("no-trace mode without a tailnet is flagged as unreachable", () => {
+test("no-trace mode without a VPN is flagged as unreachable", () => {
   const stranded = { ...base, fightMode: true };
-  assert.equal(valueOf(stranded, "No-trace mode"), "On · needs remote access");
+  assert.equal(valueOf(stranded, "No-trace mode"), "On · needs a VPN with its key");
   assert.equal(rowOf(stranded, "No-trace mode")?.warn, true);
-  const badServer = {
-    ...stranded,
-    authKey: "hskey-auth-abc",
-    controlServer: "hs.example.com",
-  };
-  assert.equal(rowOf(badServer, "No-trace mode")?.warn, true);
 });
 
 test("a restore names the backup and which drone it is for", () => {
@@ -343,41 +264,10 @@ test("a restore names the backup and which drone it is for", () => {
   assert.equal(rowOf(unpicked, "Restore")?.warn, true);
 });
 
-test("a same-drone restore that keeps its tailnet node is reachable without a key", () => {
-  const rejoining = { ...base, rejoins: "falcon", marks: { ...NO_MARKS, remote: true } };
-  assert.equal(
-    valueOf(rejoining, "Remote access"),
-    "Rejoins your tailnet as falcon · no key needed",
-  );
-  assert.equal(rowOf(rejoining, "Remote access")?.fromBackup, true);
-  const fighting = { ...rejoining, fightMode: true };
-  assert.equal(valueOf(fighting, "No-trace mode"), "On · no logs, tailnet only");
-  assert.equal(rowOf(fighting, "No-trace mode")?.warn, undefined);
-});
-
-test("Tailscale as an extension has a remote access row only once it is added", () => {
-  const without = { ...base, extensions: { offers: [], picked: [] } };
-  assert.equal(rowOf(without, "Remote access"), undefined);
-  assert.equal(
-    valueOf({ ...without, fightMode: true }, "No-trace mode"),
-    "On · needs Tailscale",
-  );
-  const added = {
-    ...base,
-    extensions: { offers: [], picked: ["@aircast/tailscale"] },
-  };
-  assert.equal(valueOf(added, "Remote access"), "Sign in once the drone is on");
-  assert.equal(rowOf(added, "Remote access")?.step, STEP.extensions);
-  assert.equal(
-    valueOf({ ...added, authKey: "tskey-auth-abc" }, "Remote access"),
-    "Tailscale",
-  );
-});
-
 test("rows the backup preset say so, and only those", () => {
   const marked = {
     ...base,
-    marks: { remote: false, encryption: true, fight: true, ssh: true },
+    marks: { encryption: true, fight: true, ssh: true },
   };
   assert.deepEqual(
     buildSummary(marked)

@@ -76,7 +76,6 @@ fn main() -> Result<(), String> {
     let provision = ProvisionConfig {
         hostname: None,
         wifi: wifi(&args),
-        tailscale: None,
         access: None,
         encryption: encryption(&args)?,
         fight_mode: args.iter().any(|a| a == "--fight-mode"),

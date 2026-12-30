@@ -75,12 +75,7 @@ pub async fn flash_image(
 ) -> Result<Written, String> {
     let (update, picked) = tokio::join!(
         crate::aircastd::prepare(image_path),
-        crate::extensions::prepare(
-            image_path,
-            picks,
-            config.tailscale.is_some(),
-            config.fight_mode,
-        ),
+        crate::extensions::prepare(image_path, picks, config.fight_mode),
     );
     let picked = picked?;
     let (ready, not_ready): (Vec<_>, Vec<_>) = picked.into_iter().partition(Result::is_ok);
@@ -416,7 +411,6 @@ async fn write_usb(
         let customized = ProvisionConfig {
             hostname: None,
             wifi: None,
-            tailscale: None,
             access: None,
             encryption: None,
             fight_mode: false,

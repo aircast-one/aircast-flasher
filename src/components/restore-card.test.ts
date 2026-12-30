@@ -8,7 +8,7 @@ import {
   cardPreset,
   droneBackups,
   onlineNow,
-  rejoinsTailnet,
+  rejoining,
   restoreProblems,
 } from "./restore-card.ts";
 import type { Backup, BackupCard, TailnetPeer } from "../types.ts";
@@ -21,34 +21,33 @@ const card: BackupCard = {
     tangUrls: ["https://tang.example.com"],
     cloud: true,
   },
-  controlServer: "https://hs.example.com",
-  tailnetNode: true,
+  networks: [
+    {
+      extension: "@aircast/netbird",
+      identity: "/var/lib/netbird/netbird.state",
+    },
+  ],
 };
 
 const plain: BackupCard = {
   fightMode: false,
   passwordLogin: false,
   encryption: null,
-  controlServer: "",
-  tailnetNode: false,
+  networks: [],
 };
 
-test("a backup's card presets no-trace mode, password login, encryption and the server", () => {
+test("a backup's card presets no-trace mode, password login and encryption", () => {
   assert.deepEqual(cardPreset(card), {
     fightMode: true,
-    remoteAccess: true,
     sshMode: "password",
     encryption: true,
     tangUrls: ["https://tang.example.com"],
     tangThreshold: 2,
     tangCloud: true,
-    selfHosted: true,
-    controlServer: "https://hs.example.com",
   });
   assert.deepEqual(cardPreset(plain), {
     fightMode: false,
     encryption: false,
-    selfHosted: false,
   });
 });
 
@@ -58,29 +57,25 @@ test("unknown key servers turn encryption on and leave the servers to the operat
       ...plain,
       encryption: { threshold: 0, tangUrls: [], cloud: false },
     }),
-    { fightMode: false, encryption: true, selfHosted: false },
+    { fightMode: false, encryption: true },
   );
 });
 
-test("only the same drone, with its node in the backup, rejoins without a key", () => {
-  assert.equal(rejoinsTailnet(card, true), true);
-  assert.equal(rejoinsTailnet(card, false), false);
-  assert.equal(rejoinsTailnet(card, null), false);
-  assert.equal(rejoinsTailnet({ ...card, tailnetNode: false }, true), false);
-  assert.equal(rejoinsTailnet(null, true), false);
+test("only the same drone rejoins the VPNs its backup holds an identity for", () => {
+  assert.deepEqual(rejoining(card, true), ["@aircast/netbird"]);
+  assert.deepEqual(rejoining(card, false), []);
+  assert.deepEqual(rejoining(card, null), []);
+  assert.deepEqual(rejoining(plain, true), []);
+  assert.deepEqual(rejoining(null, true), []);
 });
 
 test("a setting is marked from the backup while it still matches the backup", () => {
   const now = {
-    rejoins: false,
-    selfHosted: true,
-    controlServer: "https://hs.example.com",
     encryption: true,
     fightMode: true,
     sshMode: "password" as const,
   };
   assert.deepEqual(backupMarks(card, now), {
-    remote: true,
     encryption: true,
     fight: true,
     ssh: true,
@@ -88,16 +83,11 @@ test("a setting is marked from the backup while it still matches the backup", ()
   assert.deepEqual(
     backupMarks(card, {
       ...now,
-      selfHosted: false,
       encryption: false,
       fightMode: false,
       sshMode: "key-only",
     }),
     NO_MARKS,
-  );
-  assert.equal(
-    backupMarks(card, { ...now, selfHosted: false, rejoins: true }).remote,
-    true,
   );
   assert.deepEqual(backupMarks(null, now), NO_MARKS);
 });
@@ -167,7 +157,7 @@ test("a restore asks for the drone first, then same or new", () => {
   );
 });
 
-test("a taken name is kept by the newest backup that holds its tailnet identity", () => {
+test("a taken name is kept by the newest backup that holds its VPN identity", () => {
   const backup = (id: string, on: BackupCard | null): Backup => ({
     id,
     hostname: "pi4",

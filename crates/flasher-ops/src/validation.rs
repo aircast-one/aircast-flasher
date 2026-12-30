@@ -160,7 +160,6 @@ mod tests {
         ProvisionConfig {
             hostname: None,
             wifi: None,
-            tailscale: None,
             access,
             encryption: None,
             fight_mode,

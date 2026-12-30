@@ -1,5 +1,4 @@
 pub mod aircastd;
-pub mod authkey;
 pub mod backup;
 pub mod cloud;
 pub mod devices;
@@ -28,8 +27,8 @@ pub use validation::*;
 
 pub use flasher_core::{
     AccessConfig, AircastdOutcome, CardOutcome, CloudEnrollment, EncryptionConfig, ExtensionOffer,
-    ExtensionOutcome, InitFormat, ProvisionConfig, SshMode, TailscaleConfig, TangServer,
-    WifiConfig, MIN_FIGHT_PASSWORD,
+    ExtensionOutcome, InitFormat, ProvisionConfig, SshMode, TangServer, WifiConfig,
+    MIN_FIGHT_PASSWORD,
 };
 
 use serde::{Deserialize, Serialize};

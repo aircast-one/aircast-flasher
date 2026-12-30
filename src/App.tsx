@@ -5,7 +5,6 @@ import {
   cloudCheckSignIn,
   cloudCreateKeyset,
   cloudProvisionDevice,
-  mintAuthKey,
   detectSshKeys,
   downloadImage,
   listExtensions,
@@ -39,10 +38,7 @@ import type {
   DownloadProgress,
   InitFormat,
   Release,
-  Settings,
   SshMode,
-  TailnetKey,
-  TailscaleConfig,
   WifiConfig,
 } from "@/types";
 import { errorMessage } from "@/lib/format";
@@ -56,7 +52,6 @@ import {
   hasUrl,
   isCaptured,
   releaseSupportsEncryption,
-  releaseSupportsFight,
 } from "@/components/encryption";
 import {
   cardLabel,
@@ -67,13 +62,8 @@ import {
 } from "@/components/cloud";
 import {
   MIN_FIGHT_PASSWORD,
-  fightModeUnreachable,
-  mintsKeys,
-  needsHeadscaleUser,
   defaultSshMode,
   isWeakDevicePassword,
-  joinsTailnet,
-  keyProviderMismatch,
   networkChoices,
 } from "@/components/step-network.validation";
 import { useSettings } from "@/lib/use-settings";
@@ -82,8 +72,7 @@ import { BACKUPS_KEY, useBackups } from "@/lib/use-backups";
 import {
   backupMarks,
   cardPreset,
-  rejoinsTailnet,
-  serverPreset,
+  rejoining,
   restoreProblems,
 } from "@/components/restore-card";
 import { answerConsent, asksConsent } from "@/components/consent";
@@ -102,17 +91,18 @@ import { StepConsent } from "@/components/step-consent";
 import { StepImage } from "@/components/step-image";
 import { StepNetwork } from "@/components/step-network";
 import { StepAccess } from "@/components/step-access";
-import type { RemoteAccessProps } from "@/components/remote-access-section";
 import { StepExtensions } from "@/components/step-extensions";
 import {
+  CLOUD,
+  NO_WAY_IN,
   missingSettings,
-  REMOTE_ACCESS,
   ADDED_BY_DEFAULT,
   pickedExtensions,
   takesExtensions,
   isPassword,
   pickedSettings,
   togglePick,
+  vpns,
   withPasswords,
   withSetting,
 } from "@/components/extensions";
@@ -192,11 +182,6 @@ function App() {
   const localPath = settings.localImagePath;
   const fightMode = settings.fightMode;
   const [showPassword, setShowPassword] = useState(false);
-  const savedKey = settings.selfHosted ? settings.headscale : settings.tailscale;
-  const keyPatch = (key: TailnetKey): Partial<Settings> =>
-    settings.selfHosted ? { headscale: key } : { tailscale: key };
-  const authKey = savedKey.key;
-  const setAuthKey = (key: string) => update(keyPatch({ key, writtenTo: null }));
   const setSshMode = (sshMode: SshMode) => update({ sshMode });
   const devicePassword = settings.devicePassword;
   const setDevicePassword = (devicePassword: string) =>
@@ -205,9 +190,7 @@ function App() {
   const [restore, setRestore] = useState<RestoreDraft | null>(null);
   const restoreBackup = backups.find((b) => b.id === restore?.backup) ?? null;
   const restoreCard = restoreBackup?.card ?? null;
-  const rejoins = rejoinsTailnet(restoreCard, restore?.sameDrone ?? null);
-  const tailnetServer = settings.selfHosted ? settings.controlServer : "";
-  const headscaleUser = settings.headscaleUser;
+  const networks = rejoining(restoreCard, restore?.sameDrone ?? null);
 
   const encryptEnabled = settings.encryption;
   const [tangServers, setTangServerRows] = useState<TangServer[]>([
@@ -260,16 +243,10 @@ function App() {
     if (loaded && settings.encryption) restoreTangServers();
   }, [loaded]);
 
-  const enableFightMode = (on: boolean) =>
-    update({
-      fightMode: on,
-      ...(on ? { remoteAccess: true } : {}),
-    });
+  const enableFightMode = (fightMode: boolean) => update({ fightMode });
 
   const password = settings.wifiPassword;
   const setPassword = (wifiPassword: string) => update({ wifiPassword });
-  const controlServer = settings.controlServer;
-  const setControlServer = (controlServer: string) => update({ controlServer });
   const setSshKey = (authorizedKey: string) => update({ authorizedKey });
   const setSsid = (ssid: string) => update({ ssid });
   const setHostname = (hostname: string) => {
@@ -283,13 +260,7 @@ function App() {
   const chooseRestore = (next: RestoreDraft | null) => {
     setRestore(next);
     const source = backups.find((b) => b.id === next?.backup);
-    if (next?.nameOnly) {
-      update({
-        remoteAccess: true,
-        ...(source?.card ? serverPreset(source.card) : {}),
-      });
-      return;
-    }
+    if (next?.nameOnly) return;
     const card =
       next?.backup === restore?.backup && !restore?.nameOnly
         ? null
@@ -527,17 +498,6 @@ function App() {
         vars.encryption !== null && keyset !== null
           ? withCloudServer(vars.encryption, keyset)
           : vars.encryption;
-      const tailscale =
-        vars.tailscale !== null && mintsKeys(vars.tailscale.authKey)
-          ? {
-              ...vars.tailscale,
-              authKey: await mintAuthKey(
-                vars.tailscale.controlServer,
-                vars.tailscale.authKey,
-                vars.headscaleUser,
-              ),
-            }
-          : vars.tailscale;
       const account = vars.cloudAccount;
       const link =
         account === null
@@ -557,7 +517,6 @@ function App() {
         targetDisk: vars.targetDisk,
         wifi: vars.wifi,
         hostname: vars.hostname,
-        tailscale,
         access: vars.access,
         encryption,
         fightMode: vars.fightMode,
@@ -581,15 +540,6 @@ function App() {
       const remembered =
         written === "" || settings.flashedHostnames.includes(written);
       update({
-        ...(vars.tailscale === null || mintsKeys(vars.tailscale.authKey)
-          ? {}
-          : keyPatch({
-              key: authKey,
-              writtenTo: {
-                hostname: written,
-                at: new Date().toISOString(),
-              },
-            })),
         ...(remembered
           ? {}
           : {
@@ -639,10 +589,7 @@ function App() {
     sourceKind === "local" ||
     (release !== null && releaseSupportsEncryption(release.version));
   const encrypting = encryptEnabled && encryptionAvailable;
-  const fightAvailable =
-    sourceKind === "local" ||
-    (release !== null && releaseSupportsFight(release.version));
-  const fighting = fightMode && fightAvailable;
+  const fighting = fightMode && withExtensions;
   const requiredCardBytes =
     sourceKind === "aircast" && release !== null
       ? (release.image.uncompressed_size ?? releasesQuery.data?.min_card_bytes)
@@ -670,43 +617,35 @@ function App() {
     selectedDevice.size < requiredCardBytes;
   const offers = withExtensions ? extensionsQuery.data : [];
   const savedPicks = settings.extensions ?? ADDED_BY_DEFAULT;
-  const extensions = pickedExtensions(offers, savedPicks, rejoins);
+  const linked = linkedAccount(cloudLink);
+  const needed: Record<string, string> = {
+    ...(linked === null
+      ? {}
+      : { [CLOUD]: `It links the drone to ${linked}.` }),
+    ...Object.fromEntries(
+      networks.map((id) => [
+        id,
+        "The restored drone rejoins as itself with the identity from the backup, so it needs no key.",
+      ]),
+    ),
+  };
+  const extensions = pickedExtensions(
+    offers,
+    savedPicks,
+    Object.keys(needed),
+  );
+  const asked = extensions.filter((id) => !networks.includes(id));
   const extensionSettings = withPasswords(
     settings.extensionSettings,
     extensionPasswords,
   );
-  const remoteAccess = withExtensions
-    ? extensions.includes(REMOTE_ACCESS)
-    : (settings.remoteAccess ?? true);
-  const pickExtension = (id: string, on: boolean) => {
-    if (id === REMOTE_ACCESS && !on)
-      setRestore((r) => (r?.nameOnly ? null : r));
+  const pickExtension = (id: string, on: boolean) =>
     void update({ extensions: togglePick(savedPicks, id, on) });
-  };
-  const setRemoteAccess = (on: boolean) =>
-    withExtensions
-      ? pickExtension(REMOTE_ACCESS, on)
-      : void update({ remoteAccess: on });
-  const tailnetKey = remoteAccess && !rejoins ? authKey : "";
-  const keyMismatch = keyProviderMismatch(settings.selfHosted, tailnetKey);
-  const remoteEnrolled = rejoins || tailnetKey.trim() !== "";
-  const remoteStep = withExtensions ? STEP.extensions : STEP.access;
-  const remote: RemoteAccessProps = {
-    controlServer,
-    onControlServer: setControlServer,
-    authKey,
-    onAuthKey: setAuthKey,
-    keyWrittenTo: savedKey.writtenTo,
-    selfHosted: settings.selfHosted,
-    onSelfHosted: (selfHosted) => void update({ selfHosted }),
-    headscaleUser,
-    onHeadscaleUser: (headscaleUser) => void update({ headscaleUser }),
-    rejoins: rejoins ? (restoreBackup?.hostname ?? "") : null,
-  };
+  const joined = vpns(offers, extensions, extensionSettings, networks);
   const storageProblems: Problem[] = [
     ...missingSettings(
       offers,
-      extensions,
+      asked,
       extensionSettings,
     ).map(({ message }) => ({
       message,
@@ -733,25 +672,8 @@ function App() {
     ...(cardTooSmall
       ? [{ message: "This card is too small for the image — insert a bigger one" }]
       : []),
-    ...(!rejoins && fightModeUnreachable(fighting, tailnetKey, tailnetServer)
-      ? [
-          {
-            message:
-              `No-trace mode needs ${withExtensions ? "Tailscale" : "Remote access"} with a pre-auth key — the tailnet is the only way in`,
-            fix: () => setStep(remoteStep),
-          },
-        ]
-      : []),
-    ...(keyMismatch === null
-      ? []
-      : [{ message: keyMismatch, fix: () => setStep(remoteStep) }]),
-    ...(needsHeadscaleUser(settings.selfHosted, tailnetKey, headscaleUser)
-      ? [
-          {
-            message: "Pick the Headscale user the drone joins as",
-            fix: () => setStep(remoteStep),
-          },
-        ]
+    ...(fighting && joined.length === 0
+      ? [{ message: NO_WAY_IN, fix: () => setStep(STEP.extensions) }]
       : []),
     ...(fightLoginMissing
       ? [
@@ -776,9 +698,6 @@ function App() {
   const canProceed = storageProblems.length === 0;
 
   const marks = backupMarks(restore?.nameOnly ? null : restoreCard, {
-    rejoins,
-    selfHosted: settings.selfHosted,
-    controlServer,
     encryption: encrypting,
     fightMode: fighting,
     sshMode,
@@ -802,9 +721,6 @@ function App() {
       sourceKind === "aircast" && board !== null && !board.builtinWifi
         ? board.name
         : null,
-    authKey: tailnetKey,
-    keyWrittenTo: savedKey.writtenTo,
-    controlServer: tailnetServer,
     sshMode,
     sshKey,
     detectedKeys,
@@ -822,7 +738,7 @@ function App() {
             sameDrone: restore.sameDrone,
             nameOnly: restore.nameOnly,
           },
-    rejoins: remote.rejoins,
+    vpn: joined.length > 0,
     marks,
   });
 
@@ -849,13 +765,6 @@ function App() {
           };
     const trimmedHostname = hostname.trim();
 
-    const tailscale: TailscaleConfig | null = joinsTailnet(
-      tailnetKey,
-      tailnetServer,
-    )
-      ? { controlServer: tailnetServer.trim(), authKey: tailnetKey.trim() }
-      : null;
-
     const access = buildAccess(sshMode, sshKey, devicePassword);
 
     const capturedServers = tangServers
@@ -878,8 +787,6 @@ function App() {
       targetDisk: selectedDisk,
       wifi,
       hostname: trimmedHostname,
-      tailscale,
-      headscaleUser: headscaleUser.trim(),
       access,
       encryption,
       cloudKeyServer: encrypting && cloudOn,
@@ -894,13 +801,9 @@ function App() {
               sameDrone: restore.sameDrone,
               nameOnly: restore.nameOnly,
             },
-      cloudAccount: linkedAccount(cloudLink),
+      cloudAccount: linked,
       extensions,
-      extensionSettings: pickedSettings(
-        offers,
-        extensions,
-        extensionSettings,
-      ),
+      extensionSettings: pickedSettings(offers, asked, extensionSettings),
     };
     setLastVars(vars);
     flashMutation.mutate(vars);
@@ -945,10 +848,11 @@ function App() {
       ? null
       : {
           host: writtenBackup.hostname,
-          rejoins: rejoinsTailnet(
-            writtenBackup.card,
-            lastVars?.restore?.sameDrone ?? null,
-          ),
+          rejoins:
+            rejoining(
+              writtenBackup.card,
+              lastVars?.restore?.sameDrone ?? null,
+            ).length > 0,
         };
   const status = writing
     ? "Writing in progress"
@@ -969,12 +873,10 @@ function App() {
     hostname: setHostname,
     ssid: setSsid,
     wifiPassword: setPassword,
-    authKey: setAuthKey,
     devicePassword: setDevicePassword,
   };
   const toggleSetters: Record<ToggleField, (on: boolean) => void> = {
     noWifi: setNoWifi,
-    remoteAccess: setRemoteAccess,
     encryption: enableEncryption,
     fightMode: enableFightMode,
   };
@@ -998,8 +900,6 @@ function App() {
       ssid,
       noWifi,
       wifiPasswordSet: password !== "",
-      remoteAccess,
-      authKeySet: authKey !== "",
       sshMode,
       devicePasswordSet: devicePassword !== "",
       encryption: encryptEnabled,
@@ -1118,7 +1018,6 @@ function App() {
               onToggleShowPassword={() => setShowPassword((v) => !v)}
               hostname={hostname}
               onHostname={setHostname}
-              checksTailnet={!withExtensions}
               noWifi={noWifi}
               onNoWifi={setNoWifi}
               restore={restore}
@@ -1128,15 +1027,6 @@ function App() {
             />
           ) : step === STEP.access ? (
             <StepAccess
-              remote={
-                withExtensions
-                  ? null
-                  : {
-                      ...remote,
-                      enabled: remoteAccess,
-                      onEnabled: setRemoteAccess,
-                    }
-              }
               marks={marks}
               access={{
                 sshMode,
@@ -1166,7 +1056,7 @@ function App() {
               }}
               fight={{
                 enabled: fighting,
-                available: fightAvailable,
+                available: withExtensions,
                 onEnabled: enableFightMode,
               }}
               onBack={() => setStep(STEP.network)}
@@ -1186,15 +1076,9 @@ function App() {
               onRetry={() => void extensionsQuery.refetch()}
               picked={extensions}
               settings={extensionSettings}
-              remote={remote}
-              name={{
-                hostname,
-                onHostname: setHostname,
-                restore,
-                onRestore: chooseRestore,
-              }}
+              needed={needed}
+              rejoining={networks}
               fighting={fighting}
-              remoteFromBackup={marks.remote}
               onSetting={(id, field, value) =>
                 isPassword(offers, id, field)
                   ? setExtensionPasswords((typed) =>
@@ -1238,7 +1122,7 @@ function App() {
               board={sourceKind === "aircast" ? board : null}
               usb={writesBoard}
               noWifi={noWifi}
-              remoteEnrolled={remoteEnrolled}
+              remoteEnrolled={joined.length > 0}
               fightMode={fighting}
               ssh={sshMode !== "disabled"}
               restore={writtenRestore}

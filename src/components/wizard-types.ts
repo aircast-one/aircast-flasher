@@ -6,7 +6,6 @@ import type {
   FlashProgress,
   Release,
   RestoreChoice,
-  TailscaleConfig,
   WifiConfig,
 } from "@/types";
 
@@ -38,8 +37,6 @@ export interface FlashVars {
   targetDisk: string;
   wifi: WifiConfig | null;
   hostname: string;
-  tailscale: TailscaleConfig | null;
-  headscaleUser: string;
   access: AccessConfig | null;
   encryption: EncryptionConfig | null;
   cloudKeyServer: boolean;

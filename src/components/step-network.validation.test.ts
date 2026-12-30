@@ -3,18 +3,12 @@ import { test } from "node:test";
 
 import {
   defaultSshMode,
-  fightModeUnreachable,
   isInvalidWifiPassword,
   isWeakDevicePassword,
   joinsOpenNetwork,
-  keyProviderMismatch,
   listsNetwork,
   networkChoices,
-  needsControlServer,
-  mintsKeys,
-  needsHeadscaleUser,
   networkProblems,
-  reusedKeyNotice,
 } from "./step-network.validation.ts";
 
 test("networks in range come first, then the ones this computer saved", () => {
@@ -64,16 +58,6 @@ test("accepts a real passphrase and a raw 64-hex key", () => {
   assert.equal(isInvalidWifiPassword("0123456789abcdef".repeat(4)), false);
 });
 
-test("a blank control server is only a problem once a key exists", () => {
-  assert.equal(needsControlServer(true, "", ""), false);
-  assert.equal(needsControlServer(true, "", "hskey-auth-abc"), true);
-  assert.equal(
-    needsControlServer(true, "https://hs.example.com", "hskey-auth-abc"),
-    false,
-  );
-  assert.equal(needsControlServer(false, "", "hskey-auth-abc"), false);
-});
-
 test("SSH starts off unless this computer has a key to install", () => {
   assert.equal(defaultSshMode(""), "disabled");
   assert.equal(defaultSshMode("  "), "disabled");
@@ -87,66 +71,6 @@ test("no-trace mode takes a longer device password, and never the default", () =
   assert.equal(isWeakDevicePassword("drone-pass1", true), true);
   assert.equal(isWeakDevicePassword("  drone-pass1  ", true), true);
   assert.equal(isWeakDevicePassword("drone-pass12", true), false);
-});
-
-test("no-trace mode is unreachable until the drone joins a tailnet", () => {
-  assert.equal(fightModeUnreachable(false, "", ""), false);
-  assert.equal(fightModeUnreachable(true, "", ""), true);
-  assert.equal(fightModeUnreachable(true, "  ", ""), true);
-  assert.equal(fightModeUnreachable(true, "hskey-auth-abc", "hs.example.com"), true);
-  assert.equal(fightModeUnreachable(true, "tskey-auth-abc", ""), false);
-  assert.equal(
-    fightModeUnreachable(true, "hskey-auth-abc", "https://hs.example.com"),
-    false,
-  );
-});
-
-test("warns when the saved key already went onto a card", () => {
-  const written = { hostname: "pizero2", at: "2026-11-01T00:24:00.000Z" };
-  const notice = reusedKeyNotice(written, "hskey-auth-abc") ?? "";
-  assert.match(notice, /^Already written to pizero2 on /);
-  assert.match(notice, /unless this key is reusable/);
-  assert.match(
-    reusedKeyNotice({ ...written, hostname: "" }, "hskey-auth-abc") ?? "",
-    /^Already written to a card on /,
-  );
-});
-
-test("a fresh key, or no key, carries no reuse warning", () => {
-  assert.equal(reusedKeyNotice(null, "hskey-auth-abc"), null);
-  const written = { hostname: "pizero2", at: "2026-11-01T00:24:00.000Z" };
-  assert.equal(reusedKeyNotice(written, " "), null);
-});
-
-test("a Headscale API key mints per card and needs the user it joins as", () => {
-  assert.equal(needsHeadscaleUser(true, "hskey-api-abc-def", " "), true);
-  assert.equal(needsHeadscaleUser(true, "hskey-api-abc-def", "pilots"), false);
-  assert.equal(needsHeadscaleUser(true, "hskey-auth-abc-def", ""), false);
-  assert.equal(needsHeadscaleUser(false, "hskey-api-abc-def", ""), false);
-});
-
-test("a key from the other control server is refused on the Access step", () => {
-  assert.match(
-    keyProviderMismatch(true, " tskey-api-abc-def") ?? "",
-    /Tailscale key, but the control server is Headscale/,
-  );
-  assert.match(keyProviderMismatch(true, "tskey-auth-abc") ?? "", /pick Tailscale/);
-  assert.match(
-    keyProviderMismatch(false, "hskey-api-abc-def") ?? "",
-    /Headscale key, but the control server is Tailscale/,
-  );
-  assert.match(keyProviderMismatch(false, "hskey-auth-abc") ?? "", /pick Headscale/);
-  assert.equal(keyProviderMismatch(false, "tskey-api-abc-def"), null);
-  assert.equal(keyProviderMismatch(true, "hskey-api-abc-def"), null);
-  assert.equal(keyProviderMismatch(true, "0123456789abcdef"), null);
-  assert.equal(keyProviderMismatch(true, ""), null);
-});
-
-test("API keys from either control server mint keys, pre-auth keys don't", () => {
-  assert.equal(mintsKeys(" tskey-api-abc-def"), true);
-  assert.equal(mintsKeys("hskey-api-abc-def"), true);
-  assert.equal(mintsKeys("tskey-auth-abc-def"), false);
-  assert.equal(mintsKeys("hskey-auth-abc-def"), false);
 });
 
 test("lists every network problem, in page order", () => {
