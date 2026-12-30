@@ -23,6 +23,15 @@ pub struct RestoreChoice {
 }
 
 impl RestoreChoice {
+    pub fn rejoining(&self) -> Vec<String> {
+        dir()
+            .ok()
+            .filter(|_| self.same_drone)
+            .and_then(|dir| backup::get(&dir, &self.backup).ok()?.card)
+            .map(|card| card.vpns())
+            .unwrap_or_default()
+    }
+
     pub fn file(&self) -> Result<String, String> {
         let dir = dir()?;
         match self.name_only {

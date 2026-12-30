@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { EyeOff, Globe, Lock, SquareTerminal } from "lucide-react";
+import { EyeOff, Lock, SquareTerminal } from "lucide-react";
 
 import { AdvancedSection } from "@/components/advanced-section";
 import { StepShell, focusField, type Problem } from "@/components/step-shell";
@@ -7,10 +7,6 @@ import { SettingCard } from "@/components/setting-card";
 import { HelpPopover } from "@/components/help-popover";
 import type { BackupMarks } from "@/components/restore-card";
 import { Switch } from "@/components/ui/switch";
-import {
-  RemoteAccessSection,
-  type RemoteAccessProps,
-} from "@/components/remote-access-section";
 import {
   DeviceAccessSection,
   SshModePicker,
@@ -22,20 +18,14 @@ import {
 } from "@/components/disk-encryption-section";
 import {
   ENCRYPTION_MIN_IMAGE,
-  FIGHT_MIN_IMAGE,
   encryptionProblems,
 } from "@/components/encryption";
+import { FIRST_WITH_EXTENSIONS } from "@/components/extensions";
 import {
   isInvalidSshKey,
   isWeakDevicePassword,
   minDevicePassword,
-  remoteAccessProblems,
 } from "@/components/step-network.validation";
-
-type RemoteAccessInputs = RemoteAccessProps & {
-  enabled: boolean;
-  onEnabled: (v: boolean) => void;
-};
 
 type DeviceAccessInputs = Pick<
   DeviceAccessProps,
@@ -50,7 +40,6 @@ type DeviceAccessInputs = Pick<
 >;
 
 export function StepAccess({
-  remote,
   access,
   encryption,
   encryptionAvailable,
@@ -59,7 +48,6 @@ export function StepAccess({
   onBack,
   onNext,
 }: {
-  remote: RemoteAccessInputs | null;
   access: DeviceAccessInputs;
   encryption: DiskEncryptionProps;
   encryptionAvailable: boolean;
@@ -68,17 +56,6 @@ export function StepAccess({
   onBack: () => void;
   onNext: () => void;
 }) {
-  const rejoins = remote?.rejoins ?? null;
-  const tailnetKey = remote?.enabled && rejoins === null ? remote.authKey : "";
-  const remoteProblems =
-    remote === null || rejoins !== null
-      ? []
-      : remoteAccessProblems({
-          ...remote,
-          authKey: tailnetKey,
-          fighting: fight.enabled,
-        });
-
   const sshKeyInvalid =
     access.sshMode === "key-only" && isInvalidSshKey(access.sshKey);
   const devicePasswordWeak =
@@ -116,22 +93,14 @@ export function StepAccess({
           },
         ]
       : []),
-    ...remoteProblems.map(({ field, message }) => ({
-      message,
-      fix: focusField(field),
-    })),
     ...encryptionProblems(encryption).map(({ field, message }) => ({
       message,
       fix: focusField(field),
     })),
   ];
   const advancedNeeded =
-    remoteProblems.length > 0 ||
-    tailnetKey.trim() !== "" ||
-    rejoins !== null ||
     encryption.enabled ||
     fight.enabled ||
-    (remote !== null && marks.remote) ||
     marks.encryption ||
     marks.fight;
 
@@ -173,33 +142,6 @@ export function StepAccess({
             <span className="font-normal">· Disk encryption, no-trace mode</span>
           }
         >
-          {remote === null ? null : (
-            <SettingCard
-              icon={<Globe />}
-              title="Remote access"
-              fromBackup={marks.remote}
-              description={
-                rejoins !== null
-                  ? "Restored from the backup — no key needed"
-                  : fight.enabled
-                    ? "The only way in while no-trace mode is on"
-                    : `Reach it from anywhere over ${remote.selfHosted ? "Headscale" : "Tailscale"}`
-              }
-              action={
-                <Switch
-                  aria-label="Remote access"
-                  checked={remote.enabled || rejoins !== null}
-                  disabled={fight.enabled || rejoins !== null}
-                  onCheckedChange={remote.onEnabled}
-                />
-              }
-            >
-              {remote.enabled || rejoins !== null ? (
-                <RemoteAccessSection {...remote} />
-              ) : null}
-            </SettingCard>
-          )}
-
           <SettingCard
             icon={<Lock />}
             title="Disk encryption"
@@ -228,16 +170,15 @@ export function StepAccess({
               <HelpPopover label="About no-trace mode" id="fight-mode-about">
                 <p>
                   No video is recorded, and the flight log, journal and flight
-                  controller logs are wiped on every start. Only the tailnet gets
-                  in.
+                  controller logs are wiped on every start. Only a VPN gets in.
                 </p>
               </HelpPopover>
             }
             fromBackup={marks.fight}
             description={
               fight.available
-                ? "Keeps no video or logs, and only your tailnet gets in"
-                : `Needs Aircast OS v${FIGHT_MIN_IMAGE} or newer — pick it in Operating system`
+                ? "Keeps no video or logs, and only your VPN gets in"
+                : `Needs Aircast OS v${FIRST_WITH_EXTENSIONS} or newer — pick it in Operating system`
             }
             action={
               <Switch
@@ -248,15 +189,10 @@ export function StepAccess({
               />
             }
           >
-            {fight.enabled && remote === null ? (
+            {fight.enabled ? (
               <p id="fight-mode-help" className="text-sm">
-                The tailnet is the only way into this drone, so it needs
-                Tailscale from the Extensions step.
-              </p>
-            ) : fight.enabled && remoteProblems.length > 0 ? (
-              <p id="fight-mode-help" className="text-sm text-destructive">
-                Finish Remote access above to continue. In no-trace mode the
-                tailnet is the only way into this drone.
+                A VPN is the only way into this drone. Add one with its key on
+                the Extensions step.
               </p>
             ) : null}
           </SettingCard>

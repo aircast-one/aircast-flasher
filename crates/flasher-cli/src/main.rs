@@ -16,8 +16,7 @@ use indicatif::{ProgressBar, ProgressStyle};
 use serde::Serialize;
 
 use request::{
-    EncryptionRequest, FlashRequest, RestoreRequest, SshChoice, SshRequest, TailnetRequest,
-    WifiRequest,
+    EncryptionRequest, FlashRequest, RestoreRequest, SshChoice, SshRequest, WifiRequest,
 };
 
 #[derive(Parser)]
@@ -127,25 +126,6 @@ struct FlashArgs {
     #[arg(long, help = "Turn SSH off")]
     no_ssh: bool,
     #[arg(
-        long,
-        env = "AIRCAST_TAILSCALE_KEY",
-        hide_env_values = true,
-        help = "Tailnet pre-auth key, or an API key (tskey-api-… or hskey-api-…) to mint a one-time key for this card"
-    )]
-    tailscale_key: Option<String>,
-    #[arg(
-        long,
-        requires = "tailscale_key",
-        help = "Headscale control server URL"
-    )]
-    control_server: Option<String>,
-    #[arg(
-        long,
-        requires = "tailscale_key",
-        help = "Headscale user the drone joins as (with a Headscale API key)"
-    )]
-    headscale_user: Option<String>,
-    #[arg(
         long = "tang",
         help = "Tang key server URL (repeat for more); turns on disk encryption"
     )]
@@ -158,7 +138,7 @@ struct FlashArgs {
     recovery_file: Option<String>,
     #[arg(
         long = "fight",
-        help = "No-trace mode: no logs on the drone, tailnet-only, SSH by key or a 12+ character password"
+        help = "No-trace mode: no logs on the drone, only a VPN extension gets in, SSH by key or a 12+ character password"
     )]
     fight_mode: bool,
     #[arg(
@@ -187,8 +167,11 @@ struct FlashArgs {
     #[arg(
         long = "set",
         value_name = "ID.FIELD=VALUE",
+        env = "AIRCAST_EXTENSION_SETTINGS",
+        hide_env_values = true,
+        value_delimiter = '\n',
         value_parser = extension_setting,
-        help = "A setting for a picked extension, e.g. @aircast/modem.apn=internet; `extensions` lists the fields; repeat for more"
+        help = "A setting for a picked extension, e.g. @aircast/modem.apn=internet; `extensions` lists the fields; repeat for more. Keep keys out of the command line by putting settings in the variable, one per line"
     )]
     settings: Vec<ExtensionSetting>,
     #[arg(long, short = 'y', help = "Erase without asking")]
@@ -271,11 +254,6 @@ impl FlashArgs {
                 }),
                 _ => None,
             },
-            tailscale: self.tailscale_key.as_ref().map(|key| TailnetRequest {
-                auth_key: key.clone(),
-                control_server: self.control_server.clone(),
-                user: self.headscale_user.clone(),
-            }),
             encryption: encrypting.then(|| EncryptionRequest {
                 tang_servers: self.tang.clone(),
                 threshold: self.threshold,
@@ -295,7 +273,7 @@ impl FlashArgs {
                     all
                 },
             ),
-            rejoins_tailnet: false,
+            rejoining: Vec::new(),
         }
     }
 }

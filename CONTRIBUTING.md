@@ -26,8 +26,8 @@ a Rust core (`src-tauri` plus the `flasher-core`, `flasher-ops`, and
 - `e2e/` — WebdriverIO specs driven through the embedded Tauri driver.
 
 Read the README before touching the wizard flow or the Tailscale/Headscale
-integration — it documents *why* each step is split the way it is (hostname
-collision handling, pre-auth-key vs. post-boot sign-in, the Devices view's
+sign-in — it documents *why* each step is split the way it is (hostname
+collision handling, why a VPN is an ordinary extension, the Devices view's
 `/healthz` probing), not just what the code does.
 
 ## Before committing

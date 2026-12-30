@@ -16,13 +16,6 @@ pub enum InitFormat {
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
-pub struct TailscaleConfig {
-    pub control_server: String,
-    pub auth_key: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
 pub struct TangServer {
     pub url: String,
     pub adv: String,
@@ -111,7 +104,6 @@ pub struct CloudEnrollment {
 pub struct ProvisionConfig {
     pub hostname: Option<String>,
     pub wifi: Option<WifiConfig>,
-    pub tailscale: Option<TailscaleConfig>,
     #[serde(default)]
     pub access: Option<AccessConfig>,
     #[serde(default)]
@@ -133,7 +125,6 @@ impl ProvisionConfig {
     pub fn is_empty(&self) -> bool {
         self.hostname.is_none()
             && self.wifi.is_none()
-            && self.tailscale.is_none()
             && !self.access.as_ref().is_some_and(AccessConfig::is_effective)
     }
 }

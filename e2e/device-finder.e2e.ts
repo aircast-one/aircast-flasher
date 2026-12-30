@@ -337,8 +337,12 @@ describe("settings backups", () => {
           `${FAKE_CLOUD_URL}/v1/tang/3f2a`,
         ],
       },
-      controlServer: "https://hs.example.com",
-      tailnetNode: true,
+      networks: [
+        {
+          extension: "@aircast/tailscale",
+          identity: "/var/lib/tailscale/tailscaled.state",
+        },
+      ],
     };
     const drone = await backupServer(
       200,

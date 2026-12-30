@@ -4,7 +4,7 @@ use std::sync::Arc;
 use flasher_ops::flash::{FlashEvents, FlashTrace};
 use flasher_ops::{
     AccessConfig, BlockDevice, DownloadProgress, EncryptionConfig, InitFormat, ProvisionConfig,
-    Release, SshMode, TailscaleConfig, TangServer, WifiConfig, MIN_FIGHT_PASSWORD,
+    Release, SshMode, TangServer, WifiConfig, MIN_FIGHT_PASSWORD,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -42,17 +42,15 @@ pub struct FlashRequest {
         description = "SSH login. Leave out to use the only key in ~/.ssh, or the image default login when there isn't exactly one."
     )]
     pub ssh: Option<SshRequest>,
-    #[schemars(description = "Join a Tailscale or Headscale tailnet on first boot.")]
-    pub tailscale: Option<TailnetRequest>,
     #[schemars(description = "Encrypt the data partition, unlocked by key servers at boot.")]
     pub encryption: Option<EncryptionRequest>,
     #[serde(default)]
     #[schemars(
-        description = "No logs or video on the drone, tailnet-only access with an SSH key. Needs tailscale."
+        description = "No logs or video on the drone, and only a VPN gets in, with an SSH key. Needs an extension with tunnel true in list_extensions and its key in extensionSettings, e.g. @aircast/tailscale with authKey."
     )]
     pub fight_mode: bool,
     #[schemars(
-        description = "Put a saved backup (an id from list_backups) on the card; the drone restores it on first boot and restarts once. The no-trace mode, SSH password login, disk encryption and control server the backup records apply unless set here; for the same drone, a backup holding its tailnet node rejoins without a key."
+        description = "Put a saved backup (an id from list_backups) on the card; the drone restores it on first boot and restarts once. The no-trace mode, SSH password login, and disk encryption the backup records apply unless set here; for the same drone, the VPNs the backup holds an identity for rejoin without a key."
     )]
     pub restore: Option<RestoreRequest>,
     #[serde(default)]
@@ -67,7 +65,7 @@ pub struct FlashRequest {
     pub extension_settings: flasher_ops::extensions::ExtensionSettings,
     #[serde(skip)]
     #[schemars(skip)]
-    pub rejoins_tailnet: bool,
+    pub rejoining: Vec<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -110,22 +108,6 @@ pub struct SshRequest {
         description = "Password for the pi account, at least 8 characters (12 in no-trace mode). Mode password only."
     )]
     pub password: Option<String>,
-}
-
-#[derive(Debug, Clone, Deserialize, JsonSchema)]
-#[serde(rename_all = "camelCase")]
-pub struct TailnetRequest {
-    #[schemars(
-        description = "Pre-auth key (tskey-auth-… or hskey-auth-…), or an API key (tskey-api-… for Tailscale, hskey-api-… for Headscale) to mint a fresh one-time key for this card."
-    )]
-    pub auth_key: String,
-    #[schemars(description = "Headscale control server URL. Leave out for Tailscale.")]
-    pub control_server: Option<String>,
-    #[serde(default)]
-    #[schemars(
-        description = "Headscale user the drone joins as. Needed with a Headscale API key."
-    )]
-    pub user: Option<String>,
 }
 
 #[derive(Debug, Clone, Deserialize, JsonSchema)]
@@ -188,10 +170,6 @@ pub fn problems(request: &FlashRequest, detected_keys: usize) -> Vec<String> {
     } else {
         8
     };
-    let tailnet = request
-        .tailscale
-        .as_ref()
-        .filter(|t| !t.auth_key.trim().is_empty());
     let encryption_servers = request
         .encryption
         .as_ref()
@@ -232,27 +210,8 @@ pub fn problems(request: &FlashRequest, detected_keys: usize) -> Vec<String> {
             .as_ref()
             .filter(|s| s.mode == SshChoice::Key && s.key.is_none())
             .map(|_| "Give the SSH public key, or a path to a .pub file".to_string()),
-        request
-            .tailscale
-            .as_ref()
-            .and_then(|t| t.control_server.as_deref())
-            .filter(|url| !(url.starts_with("http://") || url.starts_with("https://")))
-            .map(|_| "The control server must be an http(s):// URL".to_string()),
-        tailnet
-            .and_then(|t| {
-                flasher_ops::authkey::provider_mismatch(
-                    t.control_server.as_deref().unwrap_or(""),
-                    &t.auth_key,
-                )
-            })
-            .map(String::from),
-        tailnet
-            .filter(|t| flasher_ops::authkey::is_headscale_api_key(&t.auth_key))
-            .filter(|t| t.user.as_deref().unwrap_or("").trim().is_empty())
-            .map(|_| "A Headscale API key needs the user the drone joins as".to_string()),
-        (request.fight_mode && tailnet.is_none() && !request.rejoins_tailnet).then(|| {
-            "No-trace mode needs a tailnet pre-auth key — the tailnet is the only way in".to_string()
-        }),
+        (request.fight_mode && request.extensions.is_empty() && request.rejoining.is_empty())
+            .then(|| "No-trace mode needs a VPN extension with its key — a VPN is the only way in".to_string()),
         (request.fight_mode && request.ssh.is_none() && detected_keys != 1).then(|| {
             "No-trace mode needs an SSH key or a device password — pass one, or turn SSH off; the image's default login would stay on"
                 .to_string()
@@ -553,23 +512,6 @@ fn save_recovery(path: &str, text: &str) -> Result<(), String> {
         .map_err(|e| format!("Could not save the recovery key to {path}: {e}"))
 }
 
-async fn tailscale(request: Option<&TailnetRequest>) -> Result<Option<TailscaleConfig>, String> {
-    let Some(request) = request else {
-        return Ok(None);
-    };
-    let control_server = request.control_server.clone().unwrap_or_default();
-    let auth_key = flasher_ops::authkey::resolve(
-        &control_server,
-        &request.auth_key,
-        request.user.as_deref().unwrap_or(""),
-    )
-    .await?;
-    Ok(Some(TailscaleConfig {
-        control_server,
-        auth_key,
-    }))
-}
-
 fn restore_file(restore: &RestoreRequest) -> Result<String, String> {
     flasher_ops::paths::backup_dir().and_then(|dir| {
         flasher_ops::backup::restore_file(&dir, &restore.backup, restore.same_drone)
@@ -622,7 +564,10 @@ fn with_card(
     card: &flasher_ops::backup::Card,
     host: &str,
 ) -> (FlashRequest, Vec<String>) {
-    let rejoins = card.tailnet_node && request.restore.as_ref().is_some_and(|r| r.same_drone);
+    let rejoins = match request.restore.as_ref().is_some_and(|r| r.same_drone) {
+        true => card.vpns(),
+        false => Vec::new(),
+    };
     let fight = card.fight_mode && !request.fight_mode;
     let password = card.password_login && request.ssh.is_none();
     let encryption = card.encryption.as_ref().filter(|_| {
@@ -631,27 +576,18 @@ fn with_card(
             .as_ref()
             .is_none_or(|e| e.tang_servers.is_empty() && !e.cloud_unlock)
     });
-    let control_server = Some(card.control_server.clone())
-        .filter(|server| !rejoins && !server.is_empty())
-        .filter(|server| {
-            request.tailscale.as_ref().is_some_and(|t| {
-                t.control_server.is_none()
-                    && flasher_ops::authkey::provider_mismatch(server, &t.auth_key).is_none()
-            })
-        });
-
     let taken = [
-        rejoins.then(|| {
-            format!("remote access — {host} rejoins the tailnet as the same node, no key written")
+        (!rejoins.is_empty()).then(|| {
+            format!(
+                "{} — {host} rejoins as itself, no key needed",
+                rejoins.join(", ")
+            )
         }),
         fight.then(|| "no-trace mode".to_string()),
         password.then(|| {
             "SSH password login — set a device password, an SSH key or SSH off".to_string()
         }),
         encryption.map(describe_encryption),
-        control_server
-            .as_ref()
-            .map(|server| format!("control server {server}")),
     ]
     .into_iter()
     .flatten()
@@ -666,13 +602,6 @@ fn with_card(
                 password: None,
             }),
             false => request.ssh,
-        },
-        tailscale: match rejoins {
-            true => None,
-            false => request.tailscale.map(|t| TailnetRequest {
-                control_server: t.control_server.or(control_server),
-                ..t
-            }),
         },
         encryption: match encryption {
             Some(e) => Some(EncryptionRequest {
@@ -690,7 +619,7 @@ fn with_card(
             }),
             None => request.encryption,
         },
-        rejoins_tailnet: rejoins,
+        rejoining: rejoins,
         ..request
     };
     (resolved, taken)
@@ -727,13 +656,11 @@ pub async fn run(
     let restore = request.restore.as_ref().map(restore_file).transpose()?;
     let (access, ssh_summary) = access(request.ssh.as_ref())?;
     let wifi = wifi(request.wifi.as_ref()).await;
-    let tailscale = tailscale(request.tailscale.as_ref()).await?;
     let encryption = encryption(request.encryption.as_ref(), hostname).await?;
 
     let config = ProvisionConfig {
         hostname: hostname.map(str::to_string),
         wifi,
-        tailscale,
         access,
         encryption,
         fight_mode: request.fight_mode,
@@ -744,21 +671,12 @@ pub async fn run(
         init_format: InitFormat::CloudInit,
     };
 
-    let rejoining = (request.rejoins_tailnet
-        && flasher_ops::extensions::offers_remote_access(&prepared.image).await)
-        .then(|| flasher_ops::extensions::REMOTE_ACCESS.to_string());
-    let extensions: Vec<String> = request
-        .extensions
-        .iter()
-        .cloned()
-        .chain(rejoining)
-        .collect();
-
     let mut trace = FlashTrace::default();
     let written = flasher_ops::flash::flash_image(
         &config,
         &flasher_ops::extensions::Picks {
-            ids: extensions,
+            ids: request.extensions.clone(),
+            rejoining: request.rejoining.clone(),
             settings: request.extension_settings.clone(),
         },
         &prepared.image,
@@ -853,11 +771,7 @@ mod tests {
     fn fight_mode_uses_the_only_key_or_asks_for_one() {
         let fight = FlashRequest {
             fight_mode: true,
-            tailscale: Some(TailnetRequest {
-                auth_key: "tskey-auth-x".into(),
-                control_server: None,
-                user: None,
-            }),
+            extensions: vec!["@aircast/netbird".into()],
             ..request()
         };
         assert!(problems(&fight, 1).is_empty());
@@ -870,51 +784,10 @@ mod tests {
     }
 
     #[test]
-    fn a_headscale_api_key_needs_the_server_and_a_user() {
-        let with = |control_server: Option<&str>, user: Option<&str>| FlashRequest {
-            tailscale: Some(TailnetRequest {
-                auth_key: "hskey-api-abc-def".into(),
-                control_server: control_server.map(String::from),
-                user: user.map(String::from),
-            }),
-            ..request()
-        };
-        assert!(problems(&with(Some("https://hs.example.com"), Some("pilots")), 1).is_empty());
-        assert_eq!(
-            problems(&with(None, None), 1),
-            [
-                "A Headscale key needs the Headscale control server URL",
-                "A Headscale API key needs the user the drone joins as",
-            ]
-        );
-    }
-
-    #[test]
-    fn a_tailscale_key_is_refused_before_the_write_when_a_control_server_is_given() {
-        let on_headscale = |auth_key: &str| FlashRequest {
-            tailscale: Some(TailnetRequest {
-                auth_key: auth_key.into(),
-                control_server: Some("https://hs.example.com".into()),
-                user: None,
-            }),
-            ..request()
-        };
-        assert!(["tskey-api-abc-def", "tskey-auth-abc"].iter().all(|key| {
-            problems(&on_headscale(key), 1)
-                .iter()
-                .any(|p| p.contains("only works with Tailscale"))
-        }));
-    }
-
-    #[test]
     fn fight_mode_takes_a_password_of_twelve_characters() {
         let fight = |password: &str| FlashRequest {
             fight_mode: true,
-            tailscale: Some(TailnetRequest {
-                auth_key: "tskey-auth-x".into(),
-                control_server: None,
-                user: None,
-            }),
+            extensions: vec!["@aircast/netbird".into()],
             ssh: Some(SshRequest {
                 mode: SshChoice::Password,
                 key: None,
@@ -954,8 +827,10 @@ mod tests {
                 tang_urls: vec!["https://tang.example.com".into()],
                 cloud: true,
             }),
-            control_server: "https://hs.example.com".into(),
-            tailnet_node: true,
+            networks: vec![flasher_ops::backup::Network {
+                extension: "@aircast/netbird".into(),
+                identity: "/var/lib/netbird/netbird.state".into(),
+            }],
         }
     }
 
@@ -971,60 +846,19 @@ mod tests {
 
     #[test]
     fn the_backup_fills_in_what_was_not_asked_for() {
-        let (new_drone, taken) = with_card(
-            FlashRequest {
-                tailscale: Some(TailnetRequest {
-                    auth_key: "hskey-auth-x".into(),
-                    control_server: None,
-                    user: None,
-                }),
-                ..restoring(false)
-            },
-            &card(),
-            "falcon",
-        );
+        let (new_drone, taken) = with_card(FlashRequest { ..restoring(false) }, &card(), "falcon");
         assert!(new_drone.fight_mode);
         assert_eq!(new_drone.ssh.as_ref().unwrap().mode, SshChoice::Password);
         let encryption = new_drone.encryption.as_ref().unwrap();
         assert_eq!(encryption.tang_servers, ["https://tang.example.com"]);
         assert!(encryption.cloud_unlock);
         assert_eq!(encryption.threshold, Some(2));
-        assert_eq!(
-            new_drone
-                .tailscale
-                .as_ref()
-                .unwrap()
-                .control_server
-                .as_deref(),
-            Some("https://hs.example.com")
-        );
-        assert!(!new_drone.rejoins_tailnet);
-        assert_eq!(taken.len(), 4, "{taken:?}");
+        assert!(new_drone.rejoining.is_empty());
+        assert_eq!(taken.len(), 3, "{taken:?}");
         assert!(taken.contains(
             &"disk encryption, 2 of 2 key servers: https://tang.example.com, Aircast Cloud"
                 .to_string()
         ));
-    }
-
-    #[test]
-    fn a_tailscale_key_keeps_tailscale_over_the_backups_control_server() {
-        let (new_drone, taken) = with_card(
-            FlashRequest {
-                tailscale: Some(TailnetRequest {
-                    auth_key: "tskey-api-abc-def".into(),
-                    control_server: None,
-                    user: None,
-                }),
-                ..restoring(false)
-            },
-            &card(),
-            "falcon",
-        );
-        assert_eq!(new_drone.tailscale.unwrap().control_server, None);
-        assert!(
-            !taken.iter().any(|t| t.contains("control server")),
-            "{taken:?}"
-        );
     }
 
     #[test]
@@ -1041,11 +875,6 @@ mod tests {
                 cloud_unlock: false,
                 recovery_file: "/tmp/key.txt".into(),
             }),
-            tailscale: Some(TailnetRequest {
-                auth_key: "hskey-auth-x".into(),
-                control_server: Some("https://mine.example.com".into()),
-                user: None,
-            }),
             fight_mode: true,
             ..restoring(false)
         };
@@ -1054,10 +883,6 @@ mod tests {
         let encryption = resolved.encryption.unwrap();
         assert_eq!(encryption.tang_servers, ["http://10.0.0.5:7500"]);
         assert!(!encryption.cloud_unlock);
-        assert_eq!(
-            resolved.tailscale.unwrap().control_server.as_deref(),
-            Some("https://mine.example.com")
-        );
         assert!(taken.is_empty(), "{taken:?}");
     }
 
@@ -1083,13 +908,8 @@ mod tests {
     }
 
     #[test]
-    fn the_same_drone_rejoins_its_tailnet_without_a_key() {
+    fn the_same_drone_rejoins_its_vpn_without_a_key() {
         let with_key = FlashRequest {
-            tailscale: Some(TailnetRequest {
-                auth_key: "tskey-auth-x".into(),
-                control_server: None,
-                user: None,
-            }),
             ssh: Some(SshRequest {
                 mode: SshChoice::Off,
                 key: None,
@@ -1098,9 +918,11 @@ mod tests {
             ..restoring(true)
         };
         let (same, taken) = with_card(with_key, &card(), "falcon");
-        assert!(same.tailscale.is_none());
-        assert!(same.rejoins_tailnet);
-        assert!(taken[0].contains("falcon rejoins the tailnet"), "{taken:?}");
+        assert_eq!(same.rejoining, ["@aircast/netbird"]);
+        assert!(
+            taken[0].contains("@aircast/netbird — falcon rejoins"),
+            "{taken:?}"
+        );
         let fight_problems = problems(
             &FlashRequest {
                 encryption: None,
@@ -1123,7 +945,7 @@ mod tests {
             &card(),
             "falcon",
         );
-        assert!(!new.rejoins_tailnet);
+        assert!(new.rejoining.is_empty());
         assert!(problems(
             &FlashRequest {
                 encryption: None,
@@ -1133,7 +955,7 @@ mod tests {
             0
         )
         .iter()
-        .any(|p| p.contains("No-trace mode needs a tailnet")));
+        .any(|p| p.contains("No-trace mode needs a VPN")));
     }
 
     #[test]

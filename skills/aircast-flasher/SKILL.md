@@ -60,12 +60,12 @@ the disk always comes from what the computer reports — never from a guess.
    person has a USB WiFi adapter (the CLI prints a note if WiFi is set anyway). Use `--release vX.Y.Z` for a specific
    version, `--channel staging|development` for other channels, or `--image`
    for a local `.img`, `.img.xz` or `.img.gz`. Fight mode and disk encryption
-   need Aircast OS v0.3.6 or newer — older images ignore them, so the CLI
+   need a new enough Aircast OS (v1.1.0 for fight mode, v0.3.6 for encryption) — older images ignore them, so the CLI
    refuses. If the newest stable is older and the person wants either, offer
    the newest release that qualifies and say when it is a prerelease.
 3. **Gather the settings** the person asked for (table below). Leave out what
    they didn't mention — every option has a sensible default. If something
-   needed is missing (a WiFi password, which card, a tailnet key for fight
+   needed is missing (a WiFi password, which card, a VPN key for fight
    mode, a beta image), ask for all of it in one message rather than one
    question at a time.
 4. **Confirm before erasing.** Tell the person which card will be erased
@@ -91,16 +91,14 @@ the disk always comes from what the computer reports — never from a guess.
 | SSH key | `--ssh-key ~/.ssh/id_ed25519.pub` or the key text | `ssh: {mode: "key", key}` |
 | SSH password | `AIRCAST_DEVICE_PASSWORD` env (8+ chars, 12+ in fight mode) | `ssh: {mode: "password", password}` |
 | SSH off | `--no-ssh` | `ssh: {mode: "off"}` |
-| Tailscale | `AIRCAST_TAILSCALE_KEY` env | `tailscale: {authKey}` |
-| Headscale | `AIRCAST_TAILSCALE_KEY` + `--control-server https://hs.example.com` | `tailscale: {authKey, controlServer}` |
-| Tailscale, fresh key per card | `AIRCAST_TAILSCALE_KEY=tskey-api-…` | `tailscale: {authKey: "tskey-api-…"}` |
-| Headscale, fresh key per card | `AIRCAST_TAILSCALE_KEY=hskey-api-…` + `--control-server URL` + `--headscale-user NAME` | `tailscale: {authKey: "hskey-api-…", controlServer, user}` |
+| A VPN such as Tailscale | `--extension @aircast/tailscale` + `AIRCAST_EXTENSION_SETTINGS='@aircast/tailscale.authKey=tskey-auth-…'` | `extensions: ["@aircast/tailscale"], extensionSettings: {"@aircast/tailscale": {"authKey": "…"}}` |
+| Its own server, such as Headscale | `--set @aircast/tailscale.controlServer=https://hs.example.com` | the same `extensionSettings` entry: `"controlServer"` |
 | Disk encryption | `--tang http://10.0.0.5:7500` (repeatable), `--threshold N`, `--cloud-unlock`, `--recovery-file PATH` | `encryption: {tangServers, threshold, cloudUnlock, recoveryFile}` |
 | Fight mode | `--fight` | `fightMode: true` |
 | Extensions installed on first boot | `--extension ID`, repeat for more | `extensions: ["@aircast/flightlog"]` |
 | Restore a backup | `--restore ID --same-drone` or `--new-drone` | `restore: {backup: ID, sameDrone}` |
 
-Pass secrets (WiFi password, device password, tailnet key) through the
+Pass secrets (WiFi password, device password, VPN keys) through the
 environment variables rather than as arguments, so they stay out of shell
 history and process listings.
 
@@ -113,17 +111,15 @@ Defaults worth knowing:
   network, so when the person names a WiFi network without its password, ask
   for it — only leave it empty when they say the network is open.
 
-Prefer an API key over a pasted pre-auth key. A Tailscale API access token
-comes from https://login.tailscale.com/admin/settings/keys → "Generate access
-token" and lasts at most 90 days; a Headscale API key from
-`headscale apikeys create --expiration 365d`. The Flasher mints a one-time,
-90-day key for each card, so a card booted days later still joins. A
-pasted one-time or 1-hour key that is spent or expired by first boot leaves a
-fight-mode drone unreachable — it joins WiFi but can never reach the tailnet.
+Every VPN is an extension. `extensions` (MCP `list_extensions`) shows which ones the
+image has and the settings each takes; the `password` field is its key. Suggest a
+reusable key when the person flashes several cards. A one-time or 1-hour key that is
+spent or expired by first boot leaves a fight-mode drone unreachable: it joins WiFi
+but nothing can reach it.
 
 Rules the CLI enforces, so check them before calling:
-- **Fight mode** (no logs or video on the drone, reachable only over the
-  tailnet) needs a tailnet key, Aircast OS v0.3.6+, and an SSH key, a device
+- **Fight mode** (no logs or video on the drone, reachable only over a
+  VPN) needs a VPN extension with its key, Aircast OS v1.1.0+, and an SSH key, a device
   password of 12+ characters, or SSH turned off — never the image's default
   login. The only key in `~/.ssh` counts; with none or several, pass
   `--ssh-key`, `AIRCAST_DEVICE_PASSWORD` or `--no-ssh` explicitly.
@@ -157,14 +153,14 @@ When something is missing, the CLI lists every problem at once
 
 ## Backups and restore
 
-A backup is a drone's settings (WiFi, cloud link, tailnet identity, the rest
+A backup is a drone's settings (WiFi, cloud link, VPN identities, the rest
 aircastd keeps), saved on this computer so a dead or replaced card can be
 rebuilt.
 
 - **Take one** while the drone is up: `device backup <target>` (MCP
   `backup_device`), where the target is what `devices` lists or
-  `NAME.local`. Fight-mode drones answer only over the tailnet, so use their
-  tailnet name. It prints the backup id.
+  `NAME.local`. Fight-mode drones answer only over their VPN, so use the
+  address they have there. It prints the backup id.
 - **Restore** when flashing: `--restore ID` plus exactly one of
   `--same-drone` (the card goes back into that aircraft and it returns as the
   same drone; the hostname defaults to the backup's) or `--new-drone` (copy
@@ -179,8 +175,8 @@ rebuilt.
   file is still required), and the control server. Explicit flags win. Each
   setting taken is printed as `From the backup: …` (MCP: `fromBackup` in the
   result, or under the problems) — tell the person what came from the backup.
-  For `--same-drone` with the tailnet node in the backup, no tailnet key is
-  written or needed, fight mode included: it rejoins as the same node.
+  For `--same-drone`, every VPN whose identity is in the backup goes on the card
+  without a key, fight mode included: the drone rejoins as itself.
 - `backups list` / `backups delete ID` (MCP `list_backups`, `delete_backup`)
   shows each backup's age and whether it records the card. Each drone keeps
   its newest 5; the app also backs drones up on its own once a day while it

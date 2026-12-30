@@ -6,9 +6,9 @@ use crate::aircastd::write_to_card;
 use crate::apt::Deb;
 use crate::engine::BlockDevice;
 
-pub const REMOTE_ACCESS: &str = "@aircast/tailscale";
-const REMOTE_ACCESS_PACKAGE: &str = "aircast-tailscale";
 const OURS: &str = "aircast";
+const NO_WAY_IN: &str =
+    "No-trace mode needs a VPN extension with its key, or nothing could reach the drone";
 
 const CARD_DIR: &str = "aircast-extensions";
 const CARD_SUPPORT: &str = "aircast-card-extensions";
@@ -42,6 +42,7 @@ pub struct ExtensionOffer {
     pub author: String,
     pub permissions: Vec<String>,
     pub setup: Vec<SetupField>,
+    pub tunnel: bool,
     #[serde(skip)]
     pub debs: Vec<Deb>,
 }
@@ -80,6 +81,7 @@ pub struct CardExtension {
     pub name: String,
     pub packages: Vec<CardPackage>,
     pub settings: Option<CardFile>,
+    pub way_in: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -109,6 +111,15 @@ struct Manifest {
     permissions: Vec<String>,
     #[serde(default)]
     setup: Vec<SetupField>,
+    #[serde(default)]
+    tunnel: Option<serde::de::IgnoredAny>,
+}
+
+pub fn package_name(id: &str) -> Option<String> {
+    match id.strip_prefix('@')?.split_once('/')? {
+        (OURS, name) => Some(format!("aircast-{name}")),
+        (owner, name) => Some(format!("ext-{owner}.{name}")),
+    }
 }
 
 fn public_name(package: &str) -> Option<String> {
@@ -178,6 +189,7 @@ fn offer(deb: &Deb, debs: &[Deb]) -> Option<ExtensionOffer> {
         author: manifest.author,
         permissions: manifest.permissions,
         setup: manifest.setup,
+        tunnel: manifest.tunnel.is_some(),
         debs: carried,
     })
 }
@@ -230,20 +242,29 @@ pub fn card_file(extension: &str, package: &str) -> String {
     }
 }
 
-pub(crate) fn unreachable_without(
-    extension: &CardExtension,
-    outcome: &ExtensionOutcome,
-) -> Option<String> {
-    let carries = card_file(REMOTE_ACCESS_PACKAGE, REMOTE_ACCESS_PACKAGE);
-    outcome
-        .skipped
-        .as_ref()
-        .filter(|_| extension.packages.iter().any(|p| p.file == carries))
-        .map(|why| fight_mode_needs_it(why))
+pub fn joins_by_itself(offer: &ExtensionOffer, given: &SetupValues) -> bool {
+    let filled = |field: &SetupField| {
+        given
+            .get(&field.name)
+            .is_some_and(|value| !value.trim().is_empty())
+    };
+    offer.tunnel
+        && offer
+            .setup
+            .iter()
+            .filter(|field| field.kind == "password")
+            .all(filled)
 }
 
-pub fn fight_mode_needs_it(why: &str) -> String {
-    format!("No-trace mode needs Tailscale on the card, or nothing could reach the drone: {why}")
+pub fn unreachable<'a>(ways_in: impl Iterator<Item = Option<&'a str>>) -> Option<String> {
+    let skipped: Option<Vec<&str>> = ways_in.collect();
+    skipped.map(|why| {
+        [NO_WAY_IN]
+            .into_iter()
+            .chain(why)
+            .collect::<Vec<_>>()
+            .join(": ")
+    })
 }
 
 pub(crate) fn add_to_card(
@@ -415,6 +436,40 @@ mod tests {
             Some("@jane/hello-drone")
         );
         assert_eq!(public_name("tailscale"), None);
+        assert!(["aircast-fc-tools", "ext-jane.hello-drone"]
+            .iter()
+            .all(|package| public_name(package)
+                .and_then(|id| package_name(&id))
+                .as_deref()
+                == Some(*package)));
+    }
+
+    #[test]
+    fn any_vpn_with_its_key_lets_you_in() {
+        let vpn = |manifest: &str| {
+            let index = [
+                stanza("aircastd", "1.1.0", "Provides: aircast-card-extensions\n"),
+                extension("ext-acme.vpn", "1.0.0", "aircastd", manifest),
+            ]
+            .join("\n");
+            offers(&index).remove(0)
+        };
+        let key = |value: &str| SetupValues::from([("key".to_string(), value.to_string())]);
+        let keyed = vpn(
+            r#"{"name":"VPN","tunnel":{"interface":"wt0"},"setup":[{"name":"key","label":"Key","type":"password"},{"name":"server","label":"Server"}]}"#,
+        );
+        assert!(joins_by_itself(&keyed, &key("abc")));
+        assert!(!joins_by_itself(&keyed, &key(" ")));
+        assert!(!joins_by_itself(&keyed, &SetupValues::new()));
+        assert!(!joins_by_itself(
+            &vpn(r#"{"name":"Not a VPN"}"#),
+            &key("abc")
+        ));
+
+        let ways = |skipped: &[Option<&'static str>]| unreachable(skipped.iter().copied());
+        assert_eq!(ways(&[Some("no space"), None]), None);
+        assert!(ways(&[Some("no space")]).is_some_and(|why| why.ends_with(": no space")));
+        assert!(ways(&[]).is_some());
     }
 
     #[test]

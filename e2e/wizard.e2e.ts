@@ -1,5 +1,4 @@
 import fs from "node:fs";
-import net, { type AddressInfo } from "node:net";
 import path from "node:path";
 
 import { browser, $, $$, expect } from "@wdio/globals";
@@ -121,8 +120,12 @@ function seedCardBackup() {
             `${FAKE_CLOUD_URL}/v1/tang/3f2a`,
           ],
         },
-        controlServer: "",
-        tailnetNode: true,
+        networks: [
+          {
+            extension: "@aircast/netbird",
+            identity: "/var/lib/netbird/netbird.state",
+          },
+        ],
       },
       files: [],
     }),
@@ -134,32 +137,6 @@ function savedSettings(): Record<string, unknown> {
   return fs.existsSync(settingsFile())
     ? JSON.parse(fs.readFileSync(settingsFile(), "utf8"))
     : {};
-}
-
-const savedKey = (provider: "tailscale" | "headscale"): string | undefined =>
-  (savedSettings()[provider] as { key?: string } | undefined)?.key;
-
-const HERON_BACKUP_ID = "heron-20261104120000";
-
-function seedHeadscaleBackup() {
-  fs.mkdirSync(path.dirname(backupFile(HERON_BACKUP_ID)), { recursive: true });
-  fs.writeFileSync(
-    backupFile(HERON_BACKUP_ID),
-    JSON.stringify({
-      format: 1,
-      hostname: "heron",
-      created: "2026-11-04T12:00:00Z",
-      card: {
-        fightMode: false,
-        passwordLogin: false,
-        encryption: null,
-        controlServer: "https://hs.example.com",
-        tailnetNode: false,
-      },
-      files: [],
-    }),
-    { mode: 0o600 },
-  );
 }
 
 async function waitForHeading(text: string) {
@@ -313,18 +290,16 @@ async function onExtensionsStep() {
   await waitForHeading("Extensions");
 }
 
-async function openRemoteAccess() {
+const TAILSCALE_KEY = '[id="@aircast/tailscale-authKey"]';
+const TAILSCALE_SERVER = '[id="@aircast/tailscale-controlServer"]';
+
+async function addTailscale() {
   await onExtensionsStep();
-  const add = $('button[aria-label="Add Tailscale"]');
-  const remove = $('button[aria-label="Remove Tailscale"]');
-  await browser.waitUntil(
-    async () => (await add.isExisting()) || (await remove.isExisting()),
-  );
-  if (await add.isExisting()) await add.click();
-  await expect($("#auth-key")).toBeDisplayed();
+  await $('button[aria-label="Add Tailscale"]').click();
+  await expect($(TAILSCALE_KEY)).toBeDisplayed();
 }
 
-async function removeRemoteAccess() {
+async function removeTailscale() {
   await onExtensionsStep();
   await $('button[aria-label="Remove Tailscale"]').click();
 }
@@ -659,137 +634,10 @@ describe("flasher wizard", () => {
     await $("#password").clearValue();
   });
 
-  it("asks nothing about Tailscale until its extension is added", async () => {
-    await onAccessStep();
-    await openAdvanced();
-    await expect(
-      $('[role="switch"][aria-label="Remote access"]'),
-    ).not.toBeExisting();
-    await onExtensionsStep();
-    await expect($("#auth-key")).not.toBeExisting();
-    await openRemoteAccess();
-  });
-
-  it("warns about a Headscale key with no control server without blocking", async () => {
-    await openRemoteAccess();
-    await $("button=Headscale").click();
-    await $("#auth-key").setValue("hskey-auth-abc123");
-    await expect($("#control-server-error")).toHaveText(
-      expect.stringContaining("Enter your control server URL"),
-    );
-    await $("button=Next").click();
-    await waitForHeading("Storage");
-
-    await backToStep("Extensions");
-    await $("#auth-key").clearValue();
-    await $("button=Tailscale").click();
-  });
-
-  it("lists the Headscale users with the API key, and says when the server can't be reached", async () => {
-    const closed = net.createServer();
-    await new Promise<void>((resolve) => closed.listen(0, "127.0.0.1", resolve));
-    const { port } = closed.address() as AddressInfo;
-    await new Promise((resolve) => closed.close(resolve));
-
-    await openRemoteAccess();
-    await $("button=Headscale").click();
-    await $("#control-server").setValue(`http://127.0.0.1:${port}`);
-    await $("#auth-key").setValue("hskey-api-abc-def");
-    await $('button[aria-label="About the key"]').click();
-    await expect($("#auth-key-help")).toHaveText(
-      expect.stringContaining("its own one-time key"),
-    );
-    await browser.keys("Escape");
-    await expect($("#headscale-user-error")).toHaveText(
-      expect.stringContaining("Couldn't reach Headscale"),
-    );
-    await expectBlocked("Next", "Headscale user");
-
-    await $("#auth-key").clearValue();
-    await $("#control-server").clearValue();
-    await $("button=Tailscale").click();
-  });
-
-  it("mints a key per card from a Tailscale API access token", async () => {
-    await openRemoteAccess();
-    await $("button=Tailscale").click();
-    await $("#auth-key").setValue("tskey-api-abc-def");
-    await $('button[aria-label="About the key"]').click();
-    await expect($("#auth-key-help")).toHaveText(
-      expect.stringContaining("its own one-time key"),
-    );
-    await browser.keys("Escape");
-    await expect($("#headscale-user")).not.toBeDisplayed();
-    await expect(problems()).not.toBeDisplayed();
-    await $("#auth-key").clearValue();
-  });
-
-  it("stops a Tailscale API token sent to a Headscale server on the Extensions step", async () => {
-    await openRemoteAccess();
-    await $("button=Headscale").click();
-    await $("#control-server").setValue("https://hs.example.com");
-    await $("#auth-key").setValue("tskey-api-abc-def");
-    await expect($("#auth-key-mismatch")).toHaveText(
-      expect.stringContaining("This is a Tailscale key"),
-    );
-    await expectBlocked("Next", "pick Tailscale");
-
-    await $("button=Tailscale").click();
-    await expect($("#auth-key")).toHaveValue("");
-    await expect($("#auth-key-mismatch")).not.toBeDisplayed();
-    await expect(problems()).not.toBeDisplayed();
-    await $("button=Headscale").click();
-    await $("#auth-key").clearValue();
-    await $("#control-server").clearValue();
-    await $("button=Tailscale").click();
-  });
-
-  it("keeps a key per control server, so neither a switch nor a restore sends one to the other", async () => {
-    await openRemoteAccess();
-    await $("button=Tailscale").click();
-    await $("#auth-key").setValue("tskey-auth-mine");
-    await $("button=Headscale").click();
-    await expect($("#auth-key")).toHaveValue("");
-    await $("#control-server").setValue("https://hs.example.com");
-    await $("#auth-key").setValue("hskey-auth-mine");
-    await $("button=Tailscale").click();
-    await expect($("#auth-key")).toHaveValue("tskey-auth-mine");
-    await $("button=Headscale").click();
-    await expect($("#auth-key")).toHaveValue("hskey-auth-mine");
-    await $("button=Tailscale").click();
-    await browser.waitUntil(
-      () =>
-        savedKey("tailscale") === "tskey-auth-mine" &&
-        savedKey("headscale") === "hskey-auth-mine" &&
-        savedSettings().selfHosted === false,
-      { timeout: 10_000, timeoutMsg: `each control server's key never reached ${settingsFile()}` },
-    );
-
-    seedHeadscaleBackup();
-    await backToStep("Network");
-    await toggleRestore();
-    await pickDrone("heron");
-    await $("button*=New drone").click();
-    await $("button=Next").click();
-    await waitForHeading("Access");
-    await openRemoteAccess();
-    await expect($("#control-server")).toHaveValue("https://hs.example.com");
-    await expect($("#auth-key")).toHaveValue("hskey-auth-mine");
-    await expect($("#auth-key-mismatch")).not.toBeExisting();
-
-    await $("#auth-key").clearValue();
-    await $("#control-server").clearValue();
-    await $("button=Tailscale").click();
-    await $("#auth-key").clearValue();
-    await backToStep("Network");
-    await toggleRestore();
-    fs.rmSync(backupFile(HERON_BACKUP_ID));
-  });
-
-  it("keeps the caret where it is when editing the control server", async () => {
-    await openRemoteAccess();
-    await $("button=Headscale").click();
-    const field = await $("#control-server");
+  it("keeps the caret where it is when editing an extension's setting", async () => {
+    await addTailscale();
+    await $('[id="@aircast/tailscale-advanced"] summary').click();
+    const field = await $(TAILSCALE_SERVER);
     await field.setValue("https://hs.example.com");
     await browser.execute((el: HTMLElement) => {
       const input = el as HTMLInputElement;
@@ -798,20 +646,21 @@ describe("flasher wizard", () => {
       document.execCommand("insertText", false, "a");
     }, field);
     await expect(field).toHaveValue("https://ahs.example.com");
+    await saveShot("vpn-settings");
     const caret = await browser.execute(
       (el: HTMLElement) => (el as HTMLInputElement).selectionStart,
       field,
     );
     expect(caret).toBe(9);
     await field.clearValue();
-    await $("button=Tailscale").click();
+    await removeTailscale();
   });
 
-  it("remembers every access choice, and switching one off erases nothing", async () => {
-    await openRemoteAccess();
-    await $("button=Headscale").click();
-    await $("#control-server").setValue("https://hs.example.com");
-    await $("#auth-key").setValue("hskey-auth-keep");
+  it("remembers every access choice, and removing a VPN erases only its key", async () => {
+    await addTailscale();
+    await $(TAILSCALE_KEY).setValue("tskey-auth-keep");
+    await $('[id="@aircast/tailscale-advanced"] summary').click();
+    await $(TAILSCALE_SERVER).setValue("https://hs.example.com");
     await backToStep("Access");
     await $("button=Password").click();
     await $("#device-password").setValue("drone-pass-1");
@@ -820,18 +669,19 @@ describe("flasher wizard", () => {
         const saved = savedSettings();
         return (
           JSON.stringify(saved.extensions).includes("@aircast/tailscale") &&
-          saved.selfHosted === true &&
-          saved.controlServer === "https://hs.example.com" &&
-          savedKey("headscale") === "hskey-auth-keep" &&
+          JSON.stringify(saved.extensionSettings).includes(
+            "https://hs.example.com",
+          ) &&
           saved.sshMode === "password" &&
           saved.devicePassword === "drone-pass-1"
         );
       },
       { timeout: 10_000, timeoutMsg: `access choices never reached ${settingsFile()}` },
     );
+    expect(JSON.stringify(savedSettings())).not.toContain("tskey-auth-keep");
 
-    await removeRemoteAccess();
-    await expect($("#auth-key")).not.toBeExisting();
+    await removeTailscale();
+    await expect($(TAILSCALE_KEY)).not.toBeExisting();
     await browser.waitUntil(
       () => !JSON.stringify(savedSettings().extensions).includes("@aircast/tailscale"),
       {
@@ -839,17 +689,16 @@ describe("flasher wizard", () => {
         timeoutMsg: "removing Tailscale was not saved",
       },
     );
-    expect(savedSettings().controlServer).toBe("https://hs.example.com");
-    expect(savedKey("headscale")).toBe("hskey-auth-keep");
+    expect(JSON.stringify(savedSettings().extensionSettings)).toContain(
+      "https://hs.example.com",
+    );
 
-    await openRemoteAccess();
-    await expect($("#control-server")).toHaveValue("https://hs.example.com");
-    await expect($("#auth-key")).toHaveValue("hskey-auth-keep");
-
-    await $("#control-server").clearValue();
-    await $("#auth-key").clearValue();
-    await $("button=Tailscale").click();
-    await removeRemoteAccess();
+    await addTailscale();
+    await $('[id="@aircast/tailscale-advanced"] summary').click();
+    await expect($(TAILSCALE_SERVER)).toHaveValue("https://hs.example.com");
+    await $(TAILSCALE_SERVER).clearValue();
+    await $(TAILSCALE_KEY).clearValue();
+    await removeTailscale();
     await backToStep("Access");
     await $("#device-password").clearValue();
     await $("button=SSH key").click();
@@ -950,22 +799,21 @@ describe("flasher wizard", () => {
     const fight = $('[role="switch"][aria-label="No-trace mode"]');
     await fight.click();
     await expect($("#fight-mode-help")).toHaveText(
-      expect.stringContaining("Tailscale from the Extensions step"),
+      expect.stringContaining("the Extensions step"),
     );
+    await saveShot("no-trace-access");
 
     await onExtensionsStep();
-    await expect($('button[aria-label="Add Tailscale"]')).toBeDisplayed();
-    await expectBlocked("Next", "Add Tailscale");
-    await openRemoteAccess();
-    await expect(problems()).toHaveText(
-      expect.stringContaining("pre-auth key"),
-    );
-    await $("#auth-key").setValue("tskey-auth-abc123");
+    await expectBlocked("Next", "Add a VPN with its key");
+    await saveShot("no-trace-extensions");
+    await $('button[aria-label="Add NetBird"]').click();
+    await expect(problems()).toBeDisplayed();
+    await $('[id="@aircast/netbird-setupKey"]').setValue("4F0F9A28");
     await expect(problems()).not.toBeDisplayed();
 
-    await $("#auth-key").clearValue();
+    await $('[id="@aircast/netbird-setupKey"]').clearValue();
     await expect(problems()).toBeDisplayed();
-    await removeRemoteAccess();
+    await $('button[aria-label="Remove NetBird"]').click();
     await backToStep("Access");
     await openAdvanced();
     await fight.click();
@@ -996,6 +844,7 @@ describe("flasher wizard", () => {
       "Add Flight log",
       "Add Ground station",
       "Add 4G modem",
+      "Add NetBird",
       "Add Starlink",
       "Add Tailscale",
       "Add Thermal view",
@@ -1012,6 +861,7 @@ describe("flasher wizard", () => {
       "Add Flight log",
       "Add Ground station",
       "Add 4G modem",
+      "Add NetBird",
       "Add Object detection",
       "Add Starlink",
       "Add Tailscale",
@@ -1062,7 +912,7 @@ describe("flasher wizard", () => {
     );
     await $("button=Show all").click();
     await $('button[aria-label="Remove 4G modem"]').click();
-    expect(await offered()).toHaveLength(7);
+    expect(await offered()).toHaveLength(8);
     await $("button=Next").click();
     await waitForHeading("Storage");
   });
@@ -1105,9 +955,10 @@ describe("flasher wizard", () => {
     );
     await $("button=Next").click();
     await waitForHeading("Storage");
-    expect(savedSettings().extensionSettings).toEqual({
+    expect(savedSettings().extensionSettings).toMatchObject({
       "@aircast/modem": { apn: "web.magticom.ge" },
     });
+    expect(JSON.stringify(savedSettings())).not.toContain("4821");
 
     await $('button[aria-label="Change Extensions"]').click();
     await waitForHeading("Extensions");
@@ -1117,36 +968,6 @@ describe("flasher wizard", () => {
     await expect($('[id="@aircast/modem-apn"]')).not.toBeExisting();
     await $("button=Next").click();
     await waitForHeading("Storage");
-  });
-
-  it("writes Tailscale's key from its own card, and lets it sign in later without one", async () => {
-    await openRemoteAccess();
-    await $("button=Next").click();
-    await waitForHeading("Storage");
-    await expect($("dl")).toHaveText(
-      expect.stringContaining("Sign in once the drone is on"),
-    );
-    await $('button[aria-label="Change Remote access"]').click();
-    await waitForHeading("Extensions");
-    await $("#auth-key").setValue("tskey-auth-abc123");
-    await expect($("h2*=Tailscale")).toHaveText(
-      expect.stringContaining("Added"),
-    );
-    await $("button=Next").click();
-    await waitForHeading("Storage");
-    await expect($("dl")).not.toHaveText(
-      expect.stringContaining("Sign in once the drone is on"),
-    );
-    expect(savedSettings().extensions).toEqual(["@aircast/tailscale"]);
-
-    await backToStep("Extensions");
-    await $("#auth-key").clearValue();
-    await removeRemoteAccess();
-    await $("button=Next").click();
-    await waitForHeading("Storage");
-    await expect($("dl")).not.toHaveText(
-      expect.stringContaining("Remote access"),
-    );
   });
 
   it("offers writing straight to a Rockchip board over USB, with no extensions before v1.1.0", async () => {
@@ -1162,21 +983,11 @@ describe("flasher wizard", () => {
     await $("button=Next").click();
     await waitForHeading("Access");
     await openAdvanced();
-    const remote = $('[role="switch"][aria-label="Remote access"]');
-    await expect(remote).toHaveAttribute("aria-checked", "true");
-    await expect($("#auth-key")).toBeDisplayed();
-    const fight = $('[role="switch"][aria-label="No-trace mode"]');
-    await fight.click();
-    await expect(remote).toHaveAttribute("aria-disabled", "true");
-    await expect($("#fight-mode-help")).toHaveText(
-      expect.stringContaining("Finish Remote access"),
-    );
-    await expectBlocked("Next", "pre-auth key");
-    await fight.click();
-    await expect(problems()).not.toBeDisplayed();
+    await expect(
+      $('[role="switch"][aria-label="No-trace mode"]'),
+    ).toHaveAttribute("aria-disabled", "true");
     await $("button=Next").click();
     await waitForHeading("Storage");
-    await expect($("dl")).toHaveText(expect.stringContaining("Remote access"));
     await expect($('nav[aria-label="Setup steps"]')).not.toHaveText(
       expect.stringContaining("Extensions"),
     );
@@ -1330,7 +1141,7 @@ describe("flasher wizard", () => {
     await toggleRestore();
   });
 
-  it("brings a backup's no-trace mode, encryption and tailnet node back onto the card", async () => {
+  it("brings a backup's no-trace mode, encryption and VPN identity back onto the card", async () => {
     seedCardBackup();
     seedBackup();
     await useNewestRelease();
@@ -1397,24 +1208,25 @@ describe("flasher wizard", () => {
     await openAdvanced();
     await $("button=Off").click();
     await onExtensionsStep();
-    await expect($("#remote-rejoins")).toHaveText(
-      expect.stringContaining("rejoins your tailnet as the same node"),
+    await expect($("body")).toHaveText(
+      expect.stringContaining("rejoins as itself with the identity"),
     );
-    await expect($("h2*=Tailscale")).toHaveText(
+    await expect($("h2*=NetBird")).toHaveText(
       expect.stringContaining("from backup"),
     );
     await expect(
-      $('button[aria-label="Remove Tailscale"]'),
+      $('button[aria-label="Remove NetBird"]'),
     ).not.toBeExisting();
+    await expect($('button[aria-label="Add Tailscale"]')).toBeDisplayed();
     await $("button=Next").click();
     await waitForHeading("Storage");
     const rows = $("dl");
     await expect(rows).toHaveText(
-      expect.stringContaining("Rejoins your tailnet as falcon · no key needed"),
+      expect.stringContaining("On · no logs, VPN only"),
     );
     await expect(rows).toHaveText(expect.stringContaining("from backup"));
     await expect(rows).not.toHaveText(
-      expect.stringContaining("needs remote access"),
+      expect.stringContaining("needs a VPN"),
     );
 
     await backToStep("Access");

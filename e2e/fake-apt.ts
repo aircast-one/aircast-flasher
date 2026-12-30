@@ -24,6 +24,7 @@ const extension = (
     author?: string;
     permissions?: string[];
     setup?: object[];
+    tunnel?: object;
   },
 ) =>
   deb({
@@ -80,6 +81,22 @@ const INDEX = [
   extension("aircast-tailscale", "3300000", "aircastd, tailscale", {
     name: "Tailscale",
     summary: "Open this drone from anywhere, over your own private network.",
+    setup: [
+      {
+        name: "authKey",
+        label: "Access key",
+        type: "password",
+        placeholder: "tskey-auth-…",
+      },
+      { name: "controlServer", label: "Your own server" },
+    ],
+    tunnel: { interface: "tailscale0" },
+  }),
+  extension("aircast-netbird", "2900000", "aircastd", {
+    name: "NetBird",
+    summary: "Open this drone from anywhere, over your own NetBird network.",
+    setup: [{ name: "setupKey", label: "Setup key", type: "password" }],
+    tunnel: { interface: "wt0" },
   }),
   extension("ext-jane.thermal-view", "2100000", "aircastd", {
     name: "Thermal view",

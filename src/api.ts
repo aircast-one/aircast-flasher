@@ -36,7 +36,6 @@ import type {
   LocalTailscale,
   SshKeyIdentity,
   SshPublicKey,
-  TailscaleConfig,
   TailscaleState,
   WifiConfig,
   WifiNetworks,
@@ -109,7 +108,6 @@ export function flashImage(args: {
   targetDisk: string;
   wifi: WifiConfig | null;
   hostname: string | null;
-  tailscale: TailscaleConfig | null;
   access: AccessConfig | null;
   encryption: EncryptionConfig | null;
   fightMode: boolean;
@@ -125,7 +123,6 @@ export function flashImage(args: {
     targetDisk: args.targetDisk,
     wifi: args.wifi,
     hostname: args.hostname,
-    tailscale: args.tailscale,
     access: args.access,
     encryption: args.encryption,
     fightMode: args.fightMode,
@@ -171,21 +168,6 @@ export function cloudAccount(): Promise<string | null> {
 
 export function cloudSignOut(): Promise<void> {
   return invoke<void>("cloud_sign_out");
-}
-
-export function headscaleUsers(
-  controlServer: string,
-  apiKey: string,
-): Promise<string[]> {
-  return invoke<string[]>("headscale_users", { controlServer, apiKey });
-}
-
-export function mintAuthKey(
-  controlServer: string,
-  apiKey: string,
-  user: string,
-): Promise<string> {
-  return invoke<string>("mint_auth_key", { controlServer, apiKey, user });
 }
 
 export function cloudCreateKeyset(label: string): Promise<CloudKeyset> {

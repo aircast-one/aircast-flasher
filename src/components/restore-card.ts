@@ -55,14 +55,8 @@ export function restoreProblems(
     : [];
 }
 
-export const serverPreset = (card: BackupCard): Partial<Settings> => ({
-  selfHosted: card.controlServer !== "",
-  ...(card.controlServer === "" ? {} : { controlServer: card.controlServer }),
-});
-
 export const cardPreset = (card: BackupCard): Partial<Settings> => ({
   fightMode: card.fightMode,
-  ...(card.fightMode ? { remoteAccess: true } : {}),
   ...(card.passwordLogin ? { sshMode: "password" as const } : {}),
   encryption: card.encryption !== null,
   ...(card.encryption !== null && card.encryption.threshold > 0
@@ -72,13 +66,15 @@ export const cardPreset = (card: BackupCard): Partial<Settings> => ({
         tangCloud: card.encryption.cloud,
       }
     : {}),
-  ...serverPreset(card),
 });
 
-export const rejoinsTailnet = (
+export const rejoining = (
   card: BackupCard | null,
   sameDrone: boolean | null,
-): boolean => sameDrone === true && card?.tailnetNode === true;
+): string[] =>
+  sameDrone === true
+    ? (card?.networks ?? []).map(({ extension }) => extension)
+    : [];
 
 export const backupToKeepName = (
   name: string,
@@ -87,18 +83,18 @@ export const backupToKeepName = (
   const drone = droneBackups(backups).find(
     (d) => d.hostname.toLowerCase() === name.toLowerCase(),
   );
-  return drone?.newest.card?.tailnetNode ? drone.newest : null;
+  return (drone?.newest.card?.networks.length ?? 0) > 0
+    ? (drone?.newest ?? null)
+    : null;
 };
 
 export interface BackupMarks {
-  remote: boolean;
   encryption: boolean;
   fight: boolean;
   ssh: boolean;
 }
 
 export const NO_MARKS: BackupMarks = {
-  remote: false,
   encryption: false,
   fight: false,
   ssh: false,
@@ -107,9 +103,6 @@ export const NO_MARKS: BackupMarks = {
 export function backupMarks(
   card: BackupCard | null,
   now: {
-    rejoins: boolean;
-    selfHosted: boolean;
-    controlServer: string;
     encryption: boolean;
     fightMode: boolean;
     sshMode: SshMode;
@@ -117,11 +110,6 @@ export function backupMarks(
 ): BackupMarks {
   if (card === null) return NO_MARKS;
   return {
-    remote:
-      now.rejoins ||
-      (card.controlServer !== "" &&
-        now.selfHosted &&
-        now.controlServer.trim() === card.controlServer),
     encryption: (card.encryption !== null) === now.encryption,
     fight: card.fightMode === now.fightMode,
     ssh: card.passwordLogin && now.sshMode === "password",

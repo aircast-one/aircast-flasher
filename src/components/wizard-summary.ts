@@ -2,20 +2,12 @@ import type {
   AircastdOutcome,
   Backup,
   ExtensionOffer,
-  KeyWrite,
   SshMode,
   SshPublicKey,
 } from "@/types";
 import { backupLabel } from "@/lib/format";
 import { STEP, type WizardStep } from "@/components/wizard-types";
 import type { BackupMarks } from "@/components/restore-card";
-import { REMOTE_ACCESS } from "@/components/extensions";
-import {
-  isValidControlServer,
-  joinsTailnet,
-  keyCardName,
-  mintsKeys,
-} from "@/components/step-network.validation";
 
 export interface SummaryItem {
   label: string;
@@ -36,9 +28,6 @@ export interface SummaryInput {
   ssid: string;
   noWifi: boolean;
   wifilessBoard: string | null;
-  authKey: string;
-  keyWrittenTo: KeyWrite | null;
-  controlServer: string;
   sshMode: SshMode;
   sshKey: string;
   detectedKeys: SshPublicKey[];
@@ -51,7 +40,7 @@ export interface SummaryInput {
     sameDrone: boolean | null;
     nameOnly: boolean;
   } | null;
-  rejoins: string | null;
+  vpn: boolean;
   marks: BackupMarks;
 }
 
@@ -80,45 +69,6 @@ function extensions({ offers, picked }: NonNullable<SummaryInput["extensions"]>)
     value: names.length === 0 ? "None" : names.join(", "),
     step: STEP.extensions,
   };
-}
-
-function remoteAccess(
-  authKey: string,
-  controlServer: string,
-  keyWrittenTo: KeyWrite | null,
-  rejoins: string | null,
-  fromBackup: boolean,
-  asExtension: boolean,
-): SummaryItem {
-  const row = {
-    label: "Remote access",
-    step: asExtension ? STEP.extensions : STEP.access,
-    fromBackup,
-  };
-  const server = controlServer.trim();
-  if (rejoins !== null)
-    return { ...row, value: `Rejoins your tailnet as ${rejoins} · no key needed` };
-  if (authKey.trim() === "")
-    return {
-      ...row,
-      value: asExtension ? "Sign in once the drone is on" : "Off",
-    };
-  if (!isValidControlServer(server))
-    return { ...row, value: "Off — control server isn't a URL", warn: true };
-  const provider =
-    server === ""
-      ? "Tailscale"
-      : `Headscale · ${server.replace(/^https?:\/\//, "")}`;
-  const value = mintsKeys(authKey)
-    ? `${provider} · new key per card`
-    : provider;
-  return keyWrittenTo === null
-    ? { ...row, value }
-    : {
-        ...row,
-        value: `${value} · key already used on ${keyCardName(keyWrittenTo)}`,
-        warn: true,
-      };
 }
 
 function keyName(sshKey: string, detectedKeys: SshPublicKey[]): string {
@@ -182,10 +132,9 @@ function fight(input: SummaryInput): SummaryItem {
     fromBackup: input.marks.fight,
   };
   if (!input.fightMode) return { ...row, value: "Off" };
-  return input.rejoins !== null ||
-    joinsTailnet(input.authKey, input.controlServer)
-    ? { ...row, value: "On · no logs, tailnet only" }
-    : { ...row, value: `On · needs ${input.extensions === null ? "remote access" : "Tailscale"}`, warn: true };
+  return input.vpn
+    ? { ...row, value: "On · no logs, VPN only" }
+    : { ...row, value: "On · needs a VPN with its key", warn: true };
 }
 
 function restore(r: SummaryInput["restore"]): SummaryItem {
@@ -226,19 +175,6 @@ export function buildSummary(input: SummaryInput): SummaryItem[] {
       step: STEP.network,
     },
     wifi(input.noWifi, input.ssid.trim(), input.wifilessBoard),
-    ...(input.extensions === null ||
-    input.extensions.picked.includes(REMOTE_ACCESS)
-      ? [
-          remoteAccess(
-            input.authKey,
-            input.controlServer,
-            input.keyWrittenTo,
-            input.rejoins,
-            input.marks.remote,
-            input.extensions !== null,
-          ),
-        ]
-      : []),
     {
       label: "Device access",
       value: access,

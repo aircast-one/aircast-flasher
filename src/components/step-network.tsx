@@ -75,7 +75,6 @@ export function StepNetwork({
   onToggleShowPassword,
   hostname,
   onHostname,
-  checksTailnet,
   noWifi,
   onNoWifi,
   restore,
@@ -96,7 +95,6 @@ export function StepNetwork({
   onToggleShowPassword: () => void;
   hostname: string;
   onHostname: (v: string) => void;
-  checksTailnet: boolean;
   noWifi: boolean;
   onNoWifi: (v: boolean) => void;
   restore: RestoreDraft | null;
@@ -132,7 +130,7 @@ export function StepNetwork({
   const ssidMissing = needsSsid(noWifi, ssid);
 
   const { replaces, taken } = useTailnetName(hostname, restore);
-  const asksAboutName = checksTailnet && (taken || restore?.nameOnly === true);
+  const asksAboutName = taken || restore?.nameOnly === true;
 
   const wifiPasswordInvalid = !noWifi && isInvalidWifiPassword(password);
   const passwordEmpty = joinsOpenNetwork({ noWifi, ssid, password });

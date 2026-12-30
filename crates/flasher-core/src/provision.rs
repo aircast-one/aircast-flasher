@@ -1,4 +1,4 @@
-use crate::{psk, AccessConfig, InitFormat, ProvisionConfig, SshMode, TailscaleConfig, WifiConfig};
+use crate::{psk, AccessConfig, InitFormat, ProvisionConfig, SshMode, WifiConfig};
 
 const ENCRYPT_MARKER_NAME: &str = "aircast-encrypt";
 const FIGHT_MARKER_NAME: &str = "aircast-fight-mode";
@@ -6,24 +6,8 @@ const FIGHT_PASSWORD_LOGIN: &str = "ssh-password\n";
 const RESTORE_FILE_NAME: &str = "aircast-restore.json";
 const CLOUD_ENROLL_FILE_NAME: &str = "aircast-cloud-enroll.json";
 
-const TS_STATE_PATH: &str = "/var/lib/aircastd/tailscale.json";
-const TS_KEY_PATH: &str = "/var/lib/aircastd/tailscale.authkey";
-
-fn provisioned_tailscale(ts: &TailscaleConfig) -> Option<(String, String)> {
-    let control = sanitize_line(&ts.control_server);
-    let key = sanitize_line(&ts.auth_key);
-    if key.is_empty() {
-        return None;
-    }
-    Some((control, key))
-}
-
 fn sanitize_line(s: &str) -> String {
     s.chars().filter(|c| !c.is_control()).collect()
-}
-
-fn tailscale_state_json(control_server: &str) -> String {
-    format!("{{\"loginServer\":{}}}", json_string(control_server))
 }
 
 fn json_string(s: &str) -> String {
@@ -207,11 +191,6 @@ fn cloud_init_user_data(config: &ProvisionConfig) -> Option<String> {
         scrub |= access_cloud_init(access, &mut top, &mut write_files, &mut runcmd);
     }
 
-    if let Some((control, key)) = config.tailscale.as_ref().and_then(provisioned_tailscale) {
-        write_files.push(tailscale_write_files_entry(&control, &key));
-        scrub = true;
-    }
-
     if scrub {
         runcmd.push(SCRUB_SEED_ITEM.to_string());
     }
@@ -336,14 +315,6 @@ fn install_key_runcmd() -> String {
 
 const SCRUB_SEED_ITEM: &str = "  - [ sh, -c, \"rm -f /boot/firmware/network-config /var/lib/cloud/instance/user-data.txt /var/lib/cloud/instances/*/user-data.txt 2>/dev/null; printf '#cloud-config\\\\n' > /boot/firmware/user-data; true\" ]\n";
 
-fn tailscale_write_files_entry(control_server: &str, auth_key: &str) -> String {
-    let json = tailscale_state_json(control_server);
-    format!(
-        "  - path: {TS_STATE_PATH}\n    permissions: '0644'\n    content: |\n      {json}\n  - path: {TS_KEY_PATH}\n    permissions: '0600'\n    content: |\n      {key}\n",
-        key = auth_key,
-    )
-}
-
 fn network_config_v2(wifi: &WifiConfig) -> String {
     let security = psk::key(&wifi.ssid, &wifi.password).map_or_else(
         || " {}\n".to_string(),
@@ -395,20 +366,6 @@ fn firstrun_script(config: &ProvisionConfig) -> String {
              for f in /var/lib/systemd/rfkill/*:wlan ; do echo 0 >\"$f\" 2>/dev/null || true ; done\n\n",
             country = wifi.country,
             ssid = wifi.ssid,
-        ));
-    }
-
-    if let Some((control, key)) = config.tailscale.as_ref().and_then(provisioned_tailscale) {
-        let json = tailscale_state_json(&control);
-        s.push_str(&format!(
-            "mkdir -p /var/lib/aircastd\n\
-             cat >{TS_STATE_PATH} <<'AIRCASTTSEOF'\n\
-             {json}\n\
-             AIRCASTTSEOF\n\
-             cat >{TS_KEY_PATH} <<'AIRCASTKEYEOF'\n\
-             {key}\n\
-             AIRCASTKEYEOF\n\
-             chmod 600 {TS_KEY_PATH}\n\n",
         ));
     }
 
@@ -470,26 +427,6 @@ mod tests {
                 password: "password".into(),
                 country: "US".into(),
             }),
-            tailscale: None,
-            access: None,
-            encryption: None,
-            fight_mode: false,
-            restore: None,
-            cloud_enroll: None,
-            aircastd: None,
-            extensions: Vec::new(),
-            init_format: init,
-        }
-    }
-
-    fn ts_cfg(init: InitFormat, host: Option<&str>) -> ProvisionConfig {
-        ProvisionConfig {
-            hostname: host.map(String::from),
-            wifi: None,
-            tailscale: Some(TailscaleConfig {
-                control_server: "https://headscale.example.com".into(),
-                auth_key: "hskey-auth-abc123".into(),
-            }),
             access: None,
             encryption: None,
             fight_mode: false,
@@ -505,7 +442,6 @@ mod tests {
         ProvisionConfig {
             hostname: None,
             wifi: None,
-            tailscale: None,
             access: Some(access),
             encryption: None,
             fight_mode: false,
@@ -606,60 +542,6 @@ mod tests {
             .contents
             .contains("psk=f42c6fc52df0ebef9ebb4b90b38a5f902e83fe1b135a70e23aed762e9710a12e"));
         assert!(cmdline_append.contains("systemd.run=/boot/firstrun.sh"));
-    }
-
-    #[test]
-    fn tailscale_only_config_is_not_noop() {
-        assert!(!ts_cfg(InitFormat::CloudInit, None).is_empty());
-        assert!(!matches!(
-            plan(&ts_cfg(InitFormat::CloudInit, None)),
-            ProvisionPlan::Noop
-        ));
-    }
-
-    #[test]
-    fn cloud_init_provisions_tailscale_store() {
-        let ProvisionPlan::CloudInit { files } = plan(&ts_cfg(InitFormat::CloudInit, None)) else {
-            panic!("expected CloudInit plan");
-        };
-        let user_data = files.iter().find(|f| f.name == "user-data").unwrap();
-        assert!(user_data.contents.contains("write_files:"));
-        assert!(user_data
-            .contents
-            .contains("path: /var/lib/aircastd/tailscale.json"));
-        assert!(user_data
-            .contents
-            .contains("{\"loginServer\":\"https://headscale.example.com\"}"));
-        assert!(user_data
-            .contents
-            .contains("path: /var/lib/aircastd/tailscale.authkey"));
-        assert!(user_data.contents.contains("permissions: '0600'"));
-        assert!(user_data.contents.contains("hskey-auth-abc123"));
-        assert!(user_data.contents.contains("runcmd:"));
-        assert!(user_data
-            .contents
-            .contains("/var/lib/cloud/instance/user-data.txt"));
-    }
-
-    #[test]
-    fn firstrun_provisions_tailscale_store() {
-        let ProvisionPlan::FirstRun { script, .. } = plan(&ts_cfg(InitFormat::FirstRun, None))
-        else {
-            panic!("expected FirstRun plan");
-        };
-        assert!(script
-            .contents
-            .contains("cat >/var/lib/aircastd/tailscale.json"));
-        assert!(script
-            .contents
-            .contains("{\"loginServer\":\"https://headscale.example.com\"}"));
-        assert!(script
-            .contents
-            .contains("cat >/var/lib/aircastd/tailscale.authkey"));
-        assert!(script.contents.contains("hskey-auth-abc123"));
-        assert!(script
-            .contents
-            .contains("chmod 600 /var/lib/aircastd/tailscale.authkey"));
     }
 
     #[test]
@@ -876,16 +758,6 @@ mod tests {
     }
 
     #[test]
-    fn disabled_ssh_and_tailscale_share_one_runcmd() {
-        let mut config = ts_cfg(InitFormat::CloudInit, None);
-        config.access = Some(access(SshMode::Disabled, None, None));
-        let ud = cloud_user_data(&config);
-        assert_eq!(ud.matches("runcmd:").count(), 1);
-        assert!(ud.contains("systemctl disable --now ssh.socket ssh.service"));
-        assert!(ud.contains("> /boot/firmware/user-data"));
-    }
-
-    #[test]
     fn firstrun_password_sets_pi_password() {
         let config = access_cfg(
             InitFormat::FirstRun,
@@ -912,16 +784,6 @@ mod tests {
         assert!(script.contents.contains(r"key-with-'\''quote"));
         assert!(script.contents.contains("PasswordAuthentication %s"));
         assert!(!script.contents.contains("-o pi -g pi"));
-    }
-
-    #[test]
-    fn empty_auth_key_is_not_provisioned() {
-        let mut config = ts_cfg(InitFormat::CloudInit, None);
-        config.tailscale.as_mut().unwrap().auth_key = "".into();
-        let ProvisionPlan::CloudInit { files } = plan(&config) else {
-            panic!("expected CloudInit plan");
-        };
-        assert!(files.iter().all(|f| !f.contents.contains("write_files")));
     }
 
     fn tang(url: &str) -> crate::TangServer {
@@ -1178,24 +1040,5 @@ mod tests {
             .expect("a scrub command");
         assert!(scrub.contains("printf '#cloud-config\\n' > /boot/firmware/user-data"));
         assert!(!scrub.contains("rm -f /boot/firmware/user-data"));
-    }
-
-    #[test]
-    fn tailscale_values_are_stripped_to_a_single_line() {
-        let mut config = ts_cfg(InitFormat::CloudInit, None);
-        let ts = config.tailscale.as_mut().unwrap();
-        ts.control_server = "https://h\nevil: true".into();
-        ts.auth_key = "hskey\nmore".into();
-        let ProvisionPlan::CloudInit { files } = plan(&config) else {
-            panic!("expected CloudInit plan");
-        };
-        let user_data = &files
-            .iter()
-            .find(|f| f.name == "user-data")
-            .unwrap()
-            .contents;
-        assert!(user_data.contains("https://hevil: true"));
-        assert!(user_data.contains("hskeymore"));
-        assert!(!user_data.contains("\nevil: true"));
     }
 }

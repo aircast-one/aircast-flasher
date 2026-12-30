@@ -95,29 +95,24 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   ones under the pick and folds the rest under **Advanced**,
   and anything changed goes to `aircast-extensions/<package>.json`, which aircastd
   hands to the extension after installing it and then deletes from the card.
-  Tailscale is one of these extensions, so its key, control server and tailnet
-  name check show up under it once it is added, and nowhere else. No-trace mode
-  doesn't write a card without it. Before v1.1.0 Tailscale is built into the
-  image, so those settings are on the Network and Access steps instead.
-- **Remote access (optional)** — paste a pre-auth key and it is provisioned into
-  aircastd's store, so the device joins your tailnet on first boot with no
-  sign-in. Getting that key needs a Tailscale account, so the step checks this
-  computer with `local_tailscale` (`status --json` via the per-platform install
-  paths — it is not on `PATH` after a Mac App Store install) and says which of
-  three situations you're in: signed in (naming the account the key will come
-  from), installed but signed out, or not installed — offering **Get a key**
-  and, when missing, **Get Tailscale**.
+- **A VPN is an extension like any other** — Tailscale, NetBird, ZeroTier or one
+  somebody else made. The Flasher knows none of them by name: a manifest with a
+  `tunnel` is a VPN, its key is a `password` field under `setup`, and the key goes
+  to the drone in the same settings file as every other setting. A card can carry
+  several. Keys are not kept between starts of the app, so use a reusable key for a
+  batch of cards. No-trace mode blocks every network but a VPN, so it needs at least
+  one that joins by itself: with its key filled in, or with its identity in the
+  backup of the same drone. The write fails when no such VPN got onto the card.
 - **Finding the device** — the Write screen probes `<hostname>.local` and the
   hotspot's `10.42.0.1` every few seconds. A probe counts only aircastd's own
   `ok` from `/healthz`, with redirects off: a captive portal (an ExpressLRS
   backpack's WiFi answers every name and redirects every page) otherwise reads
   as the drone. The probe connects over IPv4 and reports the address that
   answered, and the screen shows and opens that IP, not the `.local` name.
-- **Remote access after boot** — leave the key blank and the device can sign
+- **Tailscale after boot** — leave the key blank and the device can sign
   itself in instead. Once found on the LAN, `tailscale_login` asks the drone's
   `/api/v1/roles` which extension gives it remote access and POSTs to that
-  extension's `/remote/connection` (aircastd before 1.1.0:
-  `/api/v1/tailscale/connection`), which hands back a sign-in URL; the flasher opens it in the system
+  extension's `/remote/connection`, which hands back a sign-in URL; the flasher opens it in the system
   browser and then polls that extension until it reports the join.
   Offered only over the LAN — on the device's own hotspot neither side has
   internet, so the screen says to put the device on WiFi first.
@@ -127,7 +122,7 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   collision warning before the card is written (a name already on your tailnet
   gets a `-1` suffix from Tailscale and the promised address drifts), a
   join confirmation on the Write screen that works after the device has left
-  the LAN — the only way to confirm the pre-auth-key path — and the **Devices**
+  the LAN — the only way to confirm that its key worked — and the **Devices**
   view. The join confirmation compares against a
   baseline of the peers present when the screen mounted: matching on hostname
   alone reports a machine that has been on the tailnet for months, which is
@@ -155,8 +150,8 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   to the Flasher; it reads `format` (anything but `1` is refused) and the
   optional `card` — what the backup records about the card itself, which
   `files` can't restore because the Flasher writes it: no-trace mode, SSH password
-  login, the encryption key servers and threshold, the control server, and
-  whether the bundle holds the tailnet node key. Key servers under the Aircast
+  login, the encryption key servers and threshold, and
+  the VPNs whose identity the bundle holds. Key servers under the Aircast
   Cloud Tang endpoint (`<api>/v1/tang/`) are reported as Cloud unlock, the rest
   as self-hosted. A backup from an older aircastd has no `card`, and that is
   shown rather than guessed. **Devices** lists the saved backups and deletes
@@ -196,10 +191,10 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   tailnet right now, Same drone warns that it is only for replacing its card.
   A backup's `card` presets the Access step — no-trace mode, password login,
   disk encryption with its key servers (encryption on and the servers left to
-  you when the backup couldn't read them), the control server — and those
+  you when the backup couldn't read them) — and those
   rows say *from backup* in Access and in the Storage summary until changed.
-  For the same drone with its tailnet node in the backup, remote access is
-  *restored*: it rejoins the tailnet as the same node, so no key is asked for
+  For the same drone, every VPN whose identity is in the backup is
+  *restored*: it goes on the card and the drone rejoins as itself, so no key is asked for
   or written, and no-trace mode doesn't need one. The card gets
   `aircast-restore.json` on the boot partition — the bundle plus
   `"sameDrone": true|false` — through the same customize path as every other
@@ -214,26 +209,10 @@ list_releases ─► download_image ─► flash_image ─► provision_device
   wherever it gets online. The bundle is read from disk by the Rust side at
   write time, so it never passes through the webview.
 
-- **Headscale** — `status --json` does not carry the control server, so
-  `tailscale debug prefs` supplies `ControlURL`. Anything that is not
-  Tailscale's own server switches the whole step: the form opens on the
-  self-hosted branch with the detected server filled in, the key help drops the
-  Tailscale admin link — the key field takes a Headscale API key
-  (`headscale apikeys create`, shown with a copy button) or a pre-auth key —
-  and the post-boot sign-in PUTs the control server to the device first, so a
-  self-hosted shop's device never tries to sign in to Tailscale.
-
-  An API key makes the Flasher mint a one-time, non-ephemeral, 90-day pre-auth
-  key per card right before it writes (`flasher-ops/src/authkey.rs`, shared by
-  the app, CLI and MCP): a Tailscale API access token (`tskey-api-…`), or a
-  Headscale API key (`hskey-api-…`) plus the Headscale user the drone joins as. A pasted
-  pre-auth key goes onto the card as is; a spent or expired one leaves a
-  no-trace drone unreachable, since the tailnet is its only way in.
-
-  Remote access is on **iff a pre-auth key is present**: a control server alone
-  writes nothing, which is why prefilling it raises no error. The only guard
-  left is a key with no server while self-hosted, where the key would go to
-  Tailscale instead.
+- **Headscale** — on the card it is the Tailscale extension's own server setting. For a
+  sign-in after boot, `status --json` does not carry the control server, so
+  `tailscale debug prefs` supplies `ControlURL`, and the sign-in PUTs that server to
+  the device first, so a self-hosted shop's device never tries to sign in to Tailscale.
 
 ## Layout
 
@@ -309,29 +288,28 @@ Every command takes `--json`.
 | `--wifi-ssid S`, `--wifi-country CC` | WiFi joined on first boot (country defaults to this computer's) |
 | `--ssh-key KEY_OR_FILE` | Key-only SSH (default: your only key in `~/.ssh`, else the image login) |
 | `--no-ssh` | SSH off |
-| `--control-server URL` | Headscale instead of Tailscale |
 | `--tang URL` (repeatable), `--threshold N` | Disk encryption with Tang key servers (either turns encryption on) |
 | `--cloud-unlock` | Also unlock through Aircast Cloud (needs `cloud login`) |
 | `--recovery-file PATH` | Where the recovery key is saved; must not exist yet |
-| `--fight` | No-trace mode: no logs on the drone, tailnet-only |
+| `--fight` | No-trace mode: no logs on the drone, and only a VPN gets in. Needs a VPN extension with its key |
 | `--extension ID` | An extension the drone installs on first boot, like `@aircast/modem`, from `extensions`. Repeat for more. PowerShell needs quotes around it: `'@aircast/modem'` |
 | `--set ID.FIELD=VALUE` | A setting for a picked extension, like `@aircast/modem.apn=internet`. Repeat for more |
-| `--restore ID` + `--same-drone` or `--new-drone` | Put a saved backup on the card. Same drone: it comes back as the same aircraft, hostname defaults to the backup's. New drone: copy the setup, new identity. The backup's no-trace mode, password login, encryption servers and control server apply unless given here, and each one taken is printed as `From the backup: …` |
+| `--restore ID` + `--same-drone` or `--new-drone` | Put a saved backup on the card. Same drone: it comes back as the same aircraft, hostname defaults to the backup's. New drone: copy the setup, new identity. The backup's no-trace mode, password login and encryption servers apply unless given here, and each one taken is printed as `From the backup: …` |
 | `--yes` | Erase without the prompt |
 
-No-trace mode and disk encryption need Aircast OS v0.3.6 or newer; with an older
+Disk encryption needs Aircast OS v0.3.6 or newer and no-trace mode v1.1.0; with an older
 release `flash` refuses rather than write flags the image would ignore. No-trace
 mode also needs an SSH key, a device password of 12+ characters, or `--no-ssh`
 — it never leaves the image's default login on.
 
 Secrets come from the environment so they stay out of shell history:
 `AIRCAST_WIFI_PASSWORD`, `AIRCAST_DEVICE_PASSWORD` (password SSH login) and
-`AIRCAST_TAILSCALE_KEY`.
+`AIRCAST_EXTENSION_SETTINGS`, which takes the same `ID.FIELD=VALUE` as `--set`, one per line.
 
 ```sh
-AIRCAST_WIFI_PASSWORD='…' AIRCAST_TAILSCALE_KEY='hskey-auth-…' \
+AIRCAST_WIFI_PASSWORD='…' AIRCAST_EXTENSION_SETTINGS='@aircast/tailscale.authKey=tskey-auth-…' \
 aircast-flasher-cli flash --disk /dev/disk4 --hostname falcon-02 \
-  --wifi-ssid home --control-server https://headscale.example.com --fight
+  --wifi-ssid home --extension @aircast/tailscale --fight
 aircast-flasher-cli find falcon-02
 ```
 

@@ -4,7 +4,7 @@ use std::sync::{Arc, Mutex};
 use flasher_ops::flash::{FlashEvent, FlashTrace};
 use flasher_ops::{
     AircastdOutcome, BlockDevice, DownloadProgress, DownloadResult, ProvisionConfig,
-    ReleasesResponse, TailscaleConfig, WifiConfig,
+    ReleasesResponse, WifiConfig,
 };
 use tauri::{AppHandle, Emitter, State};
 use tauri_plugin_dialog::DialogExt;
@@ -159,7 +159,6 @@ pub async fn flash_image(
     target_disk: String,
     wifi: Option<WifiConfig>,
     hostname: Option<String>,
-    tailscale: Option<TailscaleConfig>,
     access: Option<flasher_ops::AccessConfig>,
     encryption: Option<flasher_ops::EncryptionConfig>,
     fight_mode: bool,
@@ -169,6 +168,10 @@ pub async fn flash_image(
     extension_settings: flasher_ops::extensions::ExtensionSettings,
     init_format: flasher_ops::InitFormat,
 ) -> Result<flasher_ops::flash::Written, String> {
+    let rejoining = restore
+        .as_ref()
+        .map(crate::backup::RestoreChoice::rejoining)
+        .unwrap_or_default();
     let restore = restore
         .as_ref()
         .map(crate::backup::RestoreChoice::file)
@@ -176,7 +179,6 @@ pub async fn flash_image(
     let config = ProvisionConfig {
         hostname,
         wifi,
-        tailscale,
         access,
         encryption,
         fight_mode,
@@ -215,6 +217,7 @@ pub async fn flash_image(
         &config,
         &flasher_ops::extensions::Picks {
             ids: extensions,
+            rejoining,
             settings: extension_settings,
         },
         &image_path,

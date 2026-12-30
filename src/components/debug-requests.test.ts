@@ -14,8 +14,6 @@ const view: DebugView = {
   ssid: "",
   noWifi: true,
   wifiPasswordSet: false,
-  remoteAccess: false,
-  authKeySet: false,
   sshMode: "key-only",
   devicePasswordSet: false,
   encryption: false,
@@ -50,7 +48,7 @@ test("state reports the wizard and never a secret", () => {
   assert.equal(reply.ok, true);
   assert.equal(reply.page, "storage");
   const text = JSON.stringify(reply);
-  ["wifiPassword\"", "authKey\"", "devicePassword\""].forEach((secret) =>
+  ["wifiPassword\"", "devicePassword\""].forEach((secret) =>
     assert.ok(!text.includes(secret), `state carried ${secret}`),
   );
 });

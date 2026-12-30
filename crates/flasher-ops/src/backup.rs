@@ -4,6 +4,7 @@ use std::sync::Mutex;
 use std::time::SystemTime;
 
 use chrono::{DateTime, TimeDelta, Utc};
+use flasher_core::extensions::package_name;
 use serde::{Deserialize, Serialize};
 
 const FORMAT: u64 = 1;
@@ -26,8 +27,13 @@ pub struct Card {
     pub fight_mode: bool,
     pub password_login: bool,
     pub encryption: Option<CardEncryption>,
-    pub control_server: String,
-    pub tailnet_node: bool,
+    pub networks: Vec<Network>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Network {
+    pub extension: String,
+    pub identity: String,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -40,6 +46,10 @@ pub struct CardEncryption {
 }
 
 impl Card {
+    pub fn vpns(&self) -> Vec<String> {
+        self.networks.iter().map(|n| n.extension.clone()).collect()
+    }
+
     fn split_cloud(self, cloud_prefix: &str) -> Self {
         Card {
             encryption: self.encryption.map(|e| e.split_cloud(cloud_prefix)),
@@ -218,27 +228,30 @@ pub fn restore_contents(bytes: &[u8], same_drone: bool) -> Result<String, String
 }
 
 pub fn name_contents(bytes: &[u8]) -> Result<String, String> {
-    const IDENTITY: &str = "/var/lib/tailscale/tailscaled.state";
-    const CONNECTION: [&str; 2] = [
-        "/var/lib/aircastd/tailscale.json",
-        "/var/lib/aircast-tailscale/tailscale.json",
-    ];
-    header(bytes)?;
+    let networks = header(bytes)?
+        .card
+        .and_then(|card| serde_json::from_value::<Card>(card).ok())
+        .unwrap_or_default()
+        .networks;
     let bundle: serde_json::Value =
         serde_json::from_slice(bytes).map_err(|_| NOT_A_BACKUP.to_string())?;
+    let belongs = |path: &str| {
+        networks.iter().any(|network| {
+            path == network.identity
+                || package_name(&network.extension)
+                    .is_some_and(|package| path.starts_with(&format!("/var/lib/{package}/")))
+        })
+    };
     let kept: Vec<&serde_json::Value> = bundle["files"]
         .as_array()
         .into_iter()
         .flatten()
-        .filter(|file| {
-            file["path"]
-                .as_str()
-                .is_some_and(|path| path == IDENTITY || CONNECTION.contains(&path))
-        })
+        .filter(|file| file["path"].as_str().is_some_and(belongs))
         .collect();
-    if !kept.iter().any(|file| file["path"] == IDENTITY) {
+    let known = |file: &&serde_json::Value| networks.iter().any(|n| file["path"] == n.identity);
+    if !kept.iter().any(known) {
         return Err(
-            "This backup doesn't hold the drone's tailnet identity, so its name can't be taken over"
+            "This backup doesn't hold the drone's VPN identity, so its name can't be taken over"
                 .to_string(),
         );
     }
@@ -379,7 +392,7 @@ mod tests {
         serde_json::from_str(s).unwrap()
     }
 
-    const CARD: &str = r#""card":{"fightMode":true,"passwordLogin":false,"encryption":{"threshold":1,"tangUrls":["https://tang.example.com","https://api.aircast.one/v1/tang/3f2a"]},"controlServer":"https://hs.example.com","tailnetNode":true}"#;
+    const CARD: &str = r#""card":{"fightMode":true,"passwordLogin":false,"encryption":{"threshold":1,"tangUrls":["https://tang.example.com","https://api.aircast.one/v1/tang/3f2a"]},"networks":[{"extension":"@aircast/netbird","identity":"/var/lib/netbird/netbird.state"}]}"#;
 
     fn with_card(card: &str) -> String {
         BUNDLE.replacen('{', &format!("{{{card},"), 1)
@@ -405,8 +418,8 @@ mod tests {
             .unwrap()
             .card
             .unwrap();
-        assert!(card.fight_mode && card.tailnet_node && !card.password_login);
-        assert_eq!(card.control_server, "https://hs.example.com");
+        assert!(card.fight_mode && !card.password_login);
+        assert_eq!(card.vpns(), ["@aircast/netbird"]);
         assert!(card
             .encryption
             .as_ref()
@@ -417,8 +430,8 @@ mod tests {
             get(&dir, "falcon-20261101120000")
                 .unwrap()
                 .card
-                .map(|c| c.control_server),
-            Some(card.control_server)
+                .map(|c| c.networks),
+            Some(card.networks)
         );
 
         [
@@ -616,13 +629,16 @@ mod tests {
     }
 
     #[test]
-    fn taking_over_a_name_carries_the_tailnet_identity_and_no_settings() {
+    fn taking_over_a_name_carries_every_vpn_identity_and_no_settings() {
         let backup = |paths: &[&str]| {
             serde_json::json!({
                 "format": 1,
                 "hostname": "falcon",
                 "created": "2026-11-01T12:00:00Z",
-                "card": {"fightMode": true},
+                "card": {"fightMode": true, "networks": [
+                    {"extension": "@aircast/tailscale", "identity": "/var/lib/tailscale/tailscaled.state"},
+                    {"extension": "@acme/vpn", "identity": "/var/lib/vpn/node.state"},
+                ]},
                 "files": paths
                     .iter()
                     .map(|path| serde_json::json!({"path": path, "mode": 384, "data": "e30="}))
@@ -633,8 +649,11 @@ mod tests {
         let whole = backup(&[
             "/etc/NetworkManager/system-connections/home.nmconnection",
             "/var/lib/aircastd/identity.json",
-            "/var/lib/aircastd/tailscale.json",
+            "/var/lib/aircast-modem/settings.json",
+            "/var/lib/aircast-tailscale/tailscale.json",
             "/var/lib/tailscale/tailscaled.state",
+            "/var/lib/ext-acme.vpn/settings.json",
+            "/var/lib/vpn/node.state",
         ]);
         let taken = json(&name_contents(whole.as_bytes()).unwrap());
         let paths: Vec<&str> = taken["files"]
@@ -646,17 +665,19 @@ mod tests {
         assert_eq!(
             paths,
             [
-                "/var/lib/aircastd/tailscale.json",
-                "/var/lib/tailscale/tailscaled.state"
+                "/var/lib/aircast-tailscale/tailscale.json",
+                "/var/lib/tailscale/tailscaled.state",
+                "/var/lib/ext-acme.vpn/settings.json",
+                "/var/lib/vpn/node.state"
             ]
         );
         assert_eq!(taken["sameDrone"], true);
         assert_eq!(taken["format"], 1);
         assert!(taken.get("card").is_none());
         assert!(
-            name_contents(backup(&["/var/lib/aircastd/tailscale.json"]).as_bytes())
+            name_contents(backup(&["/var/lib/aircast-tailscale/tailscale.json"]).as_bytes())
                 .unwrap_err()
-                .contains("tailnet identity")
+                .contains("VPN identity")
         );
     }
 

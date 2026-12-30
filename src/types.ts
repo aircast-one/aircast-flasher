@@ -60,6 +60,7 @@ export interface ExtensionOffer {
   author: string;
   permissions: string[];
   setup: SetupField[];
+  tunnel: boolean;
 }
 
 export interface SetupField {
@@ -116,11 +117,6 @@ export interface WifiConfig {
   ssid: string;
   password: string;
   country: string;
-}
-
-export interface TailscaleConfig {
-  controlServer: string;
-  authKey: string;
 }
 
 export interface TailnetPeer {
@@ -226,16 +222,10 @@ export interface WifiNetworks {
   country: string | null;
 }
 
-export interface TailnetKey {
-  key: string;
-  writtenTo: KeyWrite | null;
-}
-
 export interface Settings {
   ssid: string | null;
   hostname: string | null;
   wifiPassword: string;
-  controlServer: string;
   authorizedKey: string | null;
   noWifi: boolean;
   telemetry: boolean | null;
@@ -245,11 +235,6 @@ export interface Settings {
   tangThreshold: number;
   tangCloud: boolean;
   cloudLink: boolean | null;
-  tailscale: TailnetKey;
-  headscale: TailnetKey;
-  remoteAccess: boolean | null;
-  selfHosted: boolean;
-  headscaleUser: string;
   sshMode: SshMode | null;
   devicePassword: string;
   fightMode: boolean;
@@ -260,11 +245,6 @@ export interface Settings {
   backgroundBackups: boolean | null;
   extensions: string[] | null;
   extensionSettings: ExtensionSettings;
-}
-
-export interface KeyWrite {
-  hostname: string;
-  at: string;
 }
 
 export interface SshKeyIdentity {
@@ -288,8 +268,7 @@ export interface BackupCard {
   fightMode: boolean;
   passwordLogin: boolean;
   encryption: CardEncryption | null;
-  controlServer: string;
-  tailnetNode: boolean;
+  networks: { extension: string; identity: string }[];
 }
 
 export interface Backup {
