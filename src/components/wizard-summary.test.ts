@@ -105,8 +105,9 @@ test("says when WiFi is not configured, and flags it", () => {
 
 test("skipping WiFi on purpose is stated, not flagged", () => {
   const ethernet = { ...base, ssid: "", noWifi: true };
-  assert.equal(valueOf(ethernet, "WiFi"), "Ethernet or cellular only");
-  assert.equal(rowOf(ethernet, "WiFi")?.warn, undefined);
+  assert.equal(valueOf(ethernet, "First connection"), "Ethernet cable");
+  assert.equal(rowOf(ethernet, "First connection")?.warn, undefined);
+  assert.equal(rowOf(ethernet, "WiFi"), undefined);
 });
 
 test("WiFi on a board without it is flagged with the adapter it needs", () => {
@@ -117,8 +118,8 @@ test("WiFi on a board without it is flagged with the adapter it needs", () => {
   );
   assert.equal(rowOf(opi, "WiFi")?.warn, true);
   assert.equal(
-    valueOf({ ...opi, noWifi: true }, "WiFi"),
-    "Ethernet or cellular only",
+    valueOf({ ...opi, noWifi: true }, "First connection"),
+    "Ethernet cable",
   );
 });
 

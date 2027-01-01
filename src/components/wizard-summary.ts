@@ -100,7 +100,8 @@ function wifi(
   wifilessBoard: string | null,
 ): SummaryItem {
   const row = { label: "WiFi", step: STEP.network };
-  if (noWifi) return { ...row, value: "Ethernet or cellular only" };
+  if (noWifi)
+    return { ...row, label: "First connection", value: "Ethernet cable" };
   return ssid === ""
     ? { ...row, value: "Not configured", warn: true }
     : wifilessBoard !== null

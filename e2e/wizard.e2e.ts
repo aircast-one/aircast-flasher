@@ -826,6 +826,21 @@ describe("flasher wizard", () => {
     await $("button=SSH key").click();
   });
 
+  it("names the Ethernet cable in the summary of a wired card", async () => {
+    await knownGoodNetworkState();
+    await $("button=Ethernet cable").click();
+    await $("button=Next").click();
+    await waitForHeading("Access");
+    await nextToStorage();
+    await saveShot("storage-wired");
+    const rows = $("dl");
+    await expect(rows).toHaveText(expect.stringContaining("First connection"));
+    await expect(rows).toHaveText(expect.stringContaining("Ethernet cable"));
+
+    await backToStep("Network");
+    await $("button=WiFi").click();
+  });
+
   it("shows what will be written before the destructive step", async () => {
     await onAccessStep();
     await nextToStorage();
