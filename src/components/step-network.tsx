@@ -1,7 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
 import {
-  Cable,
   CircleCheck,
   Eye,
   EyeOff,
@@ -23,6 +22,7 @@ import {
 } from "@/components/ui/autocomplete";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Segmented } from "@/components/segmented";
 import { StepShell, focusField } from "@/components/step-shell";
 import {
   isInvalidWifiPassword,
@@ -46,6 +46,11 @@ import { RestoreSection } from "@/components/restore-section";
 import { restoreProblems } from "@/components/restore-card";
 import type { RestoreDraft } from "@/components/wizard-types";
 import type { Board } from "@/types";
+
+const CONNECTIONS: { value: "wifi" | "wired"; label: string }[] = [
+  { value: "wifi", label: "WiFi" },
+  { value: "wired", label: "Ethernet cable" },
+];
 
 const ON_MAC = navigator.userAgent.includes("Macintosh");
 
@@ -128,6 +133,7 @@ export function StepNetwork({
   const hostnameValid = isValidHostname(hostname);
   const hostnameGenerated = GENERATED_HOSTNAME.test(trimmedHostname);
   const ssidMissing = needsSsid(noWifi, ssid);
+  const ssidProblem = ssidMissing && ssidTouched;
 
   const { replaces, taken } = useTailnetName(hostname, restore);
   const asksAboutName = taken || restore?.nameOnly === true;
@@ -141,20 +147,17 @@ export function StepNetwork({
     wifiTest.variables?.password === password;
   const wifilessBoard = board !== null && !board.builtinWifi ? board : null;
 
-  const hostnameProblem = hostnameEmpty || !hostnameValid;
+  const settingsRestore = restore?.nameOnly ? null : restore;
 
   return (
     <StepShell
       heading="Network"
-      description={
-        noWifi
-          ? "Nothing to set up: this drone gets online over Ethernet or a cellular modem."
-          : "The WiFi this drone joins when it starts."
-      }
+      description="How you first connect to this drone, and its name."
       back={{ onClick: onBack }}
       next={{
         label: "Next",
         onClick: onNext,
+        onBlocked: () => setSsidTouched(true),
         problems: [
           ...networkProblems({ noWifi, ssid, password, hostname }).map(
             ({ field, message }) => ({ message, fix: focusField(field) }),
@@ -167,31 +170,46 @@ export function StepNetwork({
       }}
     >
       <div className="flex max-w-xl flex-col gap-5">
+        <div className="flex flex-col gap-2">
+          <p className="text-sm font-medium">
+            How will you connect to the drone the first time?
+          </p>
+          <Segmented
+            label="How you connect the first time"
+            className="border border-border"
+            value={noWifi ? "wired" : "wifi"}
+            options={CONNECTIONS}
+            onChange={(connection) => onNoWifi(connection === "wired")}
+          />
+          <p id="connection-help" className="text-sm">
+            {noWifi
+              ? "Plug the drone into the same router as this computer, and this app finds it."
+              : "Use the same WiFi as this computer, and this app finds the drone."}{" "}
+            Flying on 4G or Starlink? You still need this for setup.
+          </p>
+        </div>
         {noWifi ? (
-          <div className="flex flex-col gap-2 rounded-xl border border-border p-4">
-            <p className="text-sm font-medium">
-              No WiFi will be written to the card
+          wifilessBoard ? (
+            <p className="text-sm">
+              {wifilessBoard.name} has no built-in WiFi. Pick WiFi only if a USB
+              WiFi adapter is plugged in.
             </p>
-            <p className="text-sm text-muted-foreground">
-              {wifilessBoard
-                ? `${wifilessBoard.name} has no built-in WiFi, so it gets its network from Ethernet or a cellular modem. Set up WiFi only if a USB WiFi adapter is plugged in.`
-                : "This drone gets its network from Ethernet or a cellular modem."}
-            </p>
-            <Button
-              type="button"
-              variant="secondary"
-              className="mt-1 self-start"
-              onClick={() => onNoWifi(false)}
-            >
-              <Wifi className="size-4" />
-              Set up WiFi instead
-            </Button>
-          </div>
+          ) : null
         ) : (
           <>
             {wifilessBoard ? <AdapterNote name={wifilessBoard.name} /> : null}
             <div className="flex flex-col gap-2">
-              <Label htmlFor="ssid">WiFi network</Label>
+              <div className="flex items-center justify-between gap-2">
+                <Label htmlFor="ssid">WiFi network</Label>
+                {ssidProblem ? (
+                  <p
+                    id="ssid-help"
+                    className="text-sm leading-none text-destructive"
+                  >
+                    Pick a network or type its name.
+                  </p>
+                ) : null}
+              </div>
               <div className="flex items-start gap-2">
                 <Autocomplete
                   items={knownNetworks}
@@ -209,8 +227,8 @@ export function StepNetwork({
                     placeholder="Pick a network nearby or type one"
                     className="flex-1"
                     onBlur={() => setSsidTouched(true)}
-                    aria-invalid={ssidMissing && ssidTouched}
-                    aria-describedby={ssidMissing ? "ssid-help" : undefined}
+                    aria-invalid={ssidProblem}
+                    aria-describedby={ssidProblem ? "ssid-help" : undefined}
                   />
                   <AutocompleteContent>
                     <AutocompleteEmpty>
@@ -238,19 +256,6 @@ export function StepNetwork({
                   <RefreshCw className={scanning ? "animate-spin" : undefined} />
                 </Button>
               </div>
-              {ssidMissing ? (
-                <p
-                  id="ssid-help"
-                  className={
-                    ssidTouched
-                      ? "text-sm text-destructive"
-                      : "text-sm text-muted-foreground"
-                  }
-                >
-                  Enter the WiFi the drone joins — without it the drone never
-                  comes online.
-                </p>
-              ) : null}
               {ssidMissing && currentNetwork !== null ? (
                 <Button
                   type="button"
@@ -358,138 +363,122 @@ export function StepNetwork({
                   ) : null}
                 </>
               ) : null}
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                className="self-start"
+                disabled={
+                  ssidMissing || wifiPasswordInvalid || wifiTest.isPending
+                }
+                onClick={() =>
+                  wifiTest.mutate({ ssid: trimmedSsid, password })
+                }
+              >
+                <Wifi className="size-4" />
+                {wifiTest.isPending && testedThis
+                  ? "Testing…"
+                  : "Test from this computer"}
+              </Button>
+              <p
+                id="wifi-test-result"
+                className={
+                  testedThis && wifiTest.isError
+                    ? "flex items-start gap-1.5 text-sm text-destructive"
+                    : testedThis && wifiTest.isSuccess
+                      ? "flex items-start gap-1.5 text-sm text-green-600 dark:text-green-400"
+                      : "text-sm"
+                }
+              >
+                {testedThis && wifiTest.isError ? (
+                  <>
+                    <TriangleAlert className="mt-0.5 size-4 shrink-0" />
+                    {errorMessage(wifiTest.error, "The test could not run.")}
+                  </>
+                ) : testedThis && wifiTest.isSuccess ? (
+                  <>
+                    <CircleCheck className="mt-0.5 size-4 shrink-0" />
+                    {wifiTest.data}
+                  </>
+                ) : (
+                  "Checks the password by switching this computer to that WiFi."
+                )}
+              </p>
             </div>
           </>
         )}
 
-        <AdvancedSection
-          id="network-advanced"
-          forceOpen={hostnameProblem || asksAboutName || restore !== null}
-          summary={
-            <span className="font-normal">
-              · Drone name: {trimmedHostname || "none"}
-            </span>
-          }
-        >
-          <div className="flex flex-col gap-2">
-            <Label htmlFor="hostname">Drone name</Label>
-            <Input
-              id="hostname"
-              value={hostname}
-              onChange={(e) => onHostname(e.currentTarget.value)}
-              onFocus={(e) => {
-                if (hostnameGenerated) e.currentTarget.select();
-              }}
-              placeholder="e.g. falcon-01"
-              required
-              autoCapitalize="none"
-              autoCorrect="off"
-              spellCheck={false}
-              aria-invalid={!hostnameValid}
-              aria-describedby="hostname-help"
-            />
-            {asksAboutName ? (
-              <TailnetName
-                id="hostname-help"
-                hostname={hostname}
-                onHostname={onHostname}
-                restore={restore}
-                onRestore={onRestore}
-              />
-            ) : (
-              <p id="hostname-help" className="text-sm text-muted-foreground">
-                {hostnameEmpty ? (
-                  <span className="text-destructive">
-                    Enter a drone name to continue.
-                  </span>
-                ) : !hostnameValid ? (
-                  <span className="text-destructive">
-                    Use lowercase letters, numbers, and hyphens only (e.g.
-                    falcon-01).
-                  </span>
-                ) : replaces && !restore?.nameOnly ? (
-                  <>
-                    This card replaces{" "}
-                    <span className="font-medium text-foreground">
-                      {trimmedHostname}
-                    </span>
-                    , with the settings from its backup.
-                  </>
-                ) : (
-                  <>
-                    Reachable at{" "}
-                    <span className="font-medium text-foreground">
-                      {trimmedHostname}.local
-                    </span>
-                  </>
-                )}
-              </p>
-            )}
-          </div>
-
-          {noWifi ? null : (
-            <>
-              <div className="flex flex-col gap-2">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  size="sm"
-                  className="self-start"
-                  disabled={
-                    ssidMissing || wifiPasswordInvalid || wifiTest.isPending
-                  }
-                  onClick={() =>
-                    wifiTest.mutate({ ssid: trimmedSsid, password })
-                  }
-                >
-                  <Wifi className="size-4" />
-                  {wifiTest.isPending && testedThis
-                    ? "Testing…"
-                    : "Test from this computer"}
-                </Button>
-                <p
-                  id="wifi-test-result"
-                  className={
-                    testedThis && wifiTest.isError
-                      ? "flex items-start gap-1.5 text-sm text-destructive"
-                      : testedThis && wifiTest.isSuccess
-                        ? "flex items-start gap-1.5 text-sm text-green-600 dark:text-green-400"
-                        : "text-sm text-muted-foreground"
-                  }
-                >
-                  {testedThis && wifiTest.isError ? (
-                    <>
-                      <TriangleAlert className="mt-0.5 size-4 shrink-0" />
-                      {errorMessage(wifiTest.error, "The test could not run.")}
-                    </>
-                  ) : testedThis && wifiTest.isSuccess ? (
-                    <>
-                      <CircleCheck className="mt-0.5 size-4 shrink-0" />
-                      {wifiTest.data}
-                    </>
-                  ) : (
-                    "Joins this WiFi from this computer to check the password. This computer's WiFi switches to it."
-                  )}
-                </p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => onNoWifi(true)}
-                className="flex items-center gap-1.5 self-start text-sm text-muted-foreground hover:text-foreground"
-              >
-                <Cable className="size-4" />
-                This drone uses Ethernet or cellular only
-              </button>
-            </>
-          )}
-
-          <RestoreSection
-            backups={backups}
-            restore={restore?.nameOnly ? null : restore}
-            onRestore={onRestore}
+        <div className="flex flex-col gap-2">
+          <Label htmlFor="hostname">Drone name</Label>
+          <Input
+            id="hostname"
+            value={hostname}
+            onChange={(e) => onHostname(e.currentTarget.value)}
+            onFocus={(e) => {
+              if (hostnameGenerated) e.currentTarget.select();
+            }}
+            placeholder="e.g. falcon-01"
+            required
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            aria-invalid={!hostnameValid}
+            aria-describedby="hostname-help"
           />
-        </AdvancedSection>
+          {asksAboutName ? (
+            <TailnetName
+              id="hostname-help"
+              hostname={hostname}
+              onHostname={onHostname}
+              restore={restore}
+              onRestore={onRestore}
+            />
+          ) : (
+            <p id="hostname-help" className="text-sm text-muted-foreground">
+              {hostnameEmpty ? (
+                <span className="text-destructive">
+                  Enter a drone name to continue.
+                </span>
+              ) : !hostnameValid ? (
+                <span className="text-destructive">
+                  Use lowercase letters, numbers, and hyphens only (e.g.
+                  falcon-01).
+                </span>
+              ) : replaces && !restore?.nameOnly ? (
+                <>
+                  This card replaces{" "}
+                  <span className="font-medium text-foreground">
+                    {trimmedHostname}
+                  </span>
+                  , with the settings from its backup.
+                </>
+              ) : (
+                <>
+                  Reachable at{" "}
+                  <span className="font-medium text-foreground">
+                    {trimmedHostname}.local
+                  </span>
+                </>
+              )}
+            </p>
+          )}
+        </div>
+
+        {backups.length > 0 || settingsRestore !== null ? (
+          <AdvancedSection
+            id="network-advanced"
+            forceOpen={settingsRestore !== null}
+            summary={
+              <span className="font-normal">· Restore from a backup</span>
+            }
+          >
+            <RestoreSection
+              backups={backups}
+              restore={settingsRestore}
+              onRestore={onRestore}
+            />
+          </AdvancedSection>
+        ) : null}
       </div>
     </StepShell>
   );
