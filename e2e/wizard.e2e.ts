@@ -248,7 +248,6 @@ async function nextToStorage() {
 
 async function knownGoodNetworkState() {
   await onNetworkStep();
-  await openAdvanced("#network-advanced");
   await $("#hostname").setValue("falcon-01");
   await $("#ssid").setValue("test-net");
   await $("#password").clearValue();
@@ -422,9 +421,11 @@ describe("flasher wizard", () => {
 
   it("arrives with a drone name already filled in", async () => {
     await onNetworkStep();
-    await expect($("#network-advanced")).not.toHaveAttribute("open");
-    await openAdvanced("#network-advanced");
+    await expect($("#network-advanced")).not.toBeExisting();
+    await expect($("#ssid-help")).not.toBeExisting();
+    await expect($("#hostname")).toBeDisplayed();
     await expect($("#hostname")).not.toHaveValue("");
+    await saveShot("network");
   });
 
   it("names a missing network on Next and clears it once named", async () => {
@@ -481,20 +482,26 @@ describe("flasher wizard", () => {
     await knownGoodNetworkState();
     await $("#ssid").clearValue();
     await expect($("#ssid-help")).toHaveText(
-      expect.stringContaining("never comes online"),
+      "Pick a network or type its name.",
     );
     await expectBlocked("Next", "WiFi network");
+    await saveShot("network-empty-wifi");
   });
 
   it("lets a wired device skip WiFi on purpose", async () => {
     await knownGoodNetworkState();
     await $("#ssid").clearValue();
-    await $("button*=Ethernet or cellular only").click();
+    await $("button=Ethernet cable").click();
+    await expect($("#ssid")).not.toBeExisting();
+    await expect($("#connection-help")).toHaveText(
+      expect.stringContaining("same router as this computer"),
+    );
+    await saveShot("network-wired");
     await $("button=Next").click();
     await waitForHeading("Access");
 
     await backToStep("Network");
-    await $("button*=Set up WiFi instead").click();
+    await $("button=WiFi").click();
     await expect($("#ssid")).toBeDisplayed();
     await expectBlocked("Next", "WiFi network");
   });
@@ -752,7 +759,6 @@ describe("flasher wizard", () => {
     await fight.click();
 
     await onNetworkStep();
-    await openAdvanced("#network-advanced");
     await $("#hostname").setValue("fight-01");
     await browser.waitUntil(() => savedSettings().hostname === "fight-01", {
       timeout: 10_000,
@@ -1106,7 +1112,6 @@ describe("flasher wizard", () => {
     await expectBlocked("Next", "same drone or a new one");
 
     await $("button*=New drone").click();
-    await openAdvanced("#network-advanced");
     await expect($("#hostname")).toHaveValue("falcon-01");
     await $("button*=Same drone").click();
     await expect($("#hostname")).toHaveValue("falcon");
@@ -1119,7 +1124,6 @@ describe("flasher wizard", () => {
 
     await backToStep("Network");
     await toggleRestore();
-    await openAdvanced("#network-advanced");
     await $("#hostname").setValue("falcon-01");
     fs.rmSync(backupFile(OWEL_BACKUP_ID));
   });
@@ -1127,6 +1131,7 @@ describe("flasher wizard", () => {
   it("keeps the restore out of the way under Advanced, and says when a backup records nothing about the card", async () => {
     seedBackup();
     await knownGoodNetworkState();
+    await openAdvanced("#network-advanced");
     const restore = $('[role="switch"][aria-label="Restore settings"]');
     await expect(restore).toBeDisplayed();
     await $("#network-advanced").$("summary").click();
@@ -1169,7 +1174,6 @@ describe("flasher wizard", () => {
     await expect($("#restore-no-card")).not.toBeExisting();
 
     await $("button*=Same drone").click();
-    await openAdvanced("#network-advanced");
     await expect($("#hostname")).toHaveValue("falcon");
     await $("button=Next").click();
     await waitForHeading("Access");
@@ -1234,7 +1238,6 @@ describe("flasher wizard", () => {
     await $("button=SSH key").click();
     await backToStep("Network");
     await toggleRestore();
-    await openAdvanced("#network-advanced");
     await $("#hostname").setValue("falcon-01");
     fs.rmSync(backupFile(CARD_BACKUP_ID));
   });
